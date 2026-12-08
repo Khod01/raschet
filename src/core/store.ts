@@ -1,8 +1,10 @@
-import Database from "better-sqlite3";
+import fs from "node:fs";
+import path from "node:path";
 import type { Material, Tariffs } from "./types";
 import { defaultTariffs, defaultMaterials } from "./defaults";
 
-export type Db = typeof Database;
+/** Хранилище — JSON-файл в userData (без нативных модулей, проще сборка .exe) */
+export type Db = string;
 
 export interface Settings {
   apiKey: string;
@@ -21,66 +23,63 @@ export interface Calculation {
   payload: string;
 }
 
+interface Store {
+  settings?: Settings;
+  history: Calculation[];
+}
+
+function load(file: Db): Store {
+  try {
+    return { history: [], ...(JSON.parse(fs.readFileSync(file, "utf8")) as Store) };
+  } catch {
+    return { history: [] };
+  }
+}
+
+function persist(file: Db, store: Store): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(store, null, 1), "utf8");
+}
+
 export function createSchema(db: Db): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS settings (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS history (
-      id TEXT PRIMARY KEY,
-      title TEXT NOT NULL,
-      status TEXT NOT NULL,
-      createdAt TEXT NOT NULL,
-      total REAL NOT NULL,
-      qty INTEGER NOT NULL,
-      payload TEXT NOT NULL
-    );
-  `);
+  persist(db, load(db));
 }
 
 export function getSettings(db: Db): Settings {
-  const row = db.prepare("SELECT value FROM settings WHERE key = 'app'").get() as
-    | { value: string }
-    | undefined;
-  if (!row) {
-    return { apiKey: "", model: "subq-savant-1.4-free", tariffs: defaultTariffs(), materials: defaultMaterials() };
-  }
-  return JSON.parse(row.value) as Settings;
-}
-
-export function saveSettings(db: Db, s: Settings): void {
-  db.prepare(
-    "INSERT INTO settings (key, value) VALUES ('app', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-  ).run(JSON.stringify(s));
-}
-
-const rowToCalc = (r: { id: string; title: string; status: string; createdAt: string; total: number; qty: number; payload: string }): Calculation => ({
-  ...r,
-  status: r.status as Calculation["status"],
-});
-
-export function listHistory(db: Db): Calculation[] {
   return (
-    db
-      .prepare("SELECT * FROM history ORDER BY createdAt DESC")
-      .all()
-      .map(rowToCalc) as Calculation[]
+    load(db).settings ?? {
+      apiKey: "",
+      model: "subq-savant-1.4-free",
+      tariffs: defaultTariffs(),
+      materials: defaultMaterials(),
+    }
   );
 }
 
+export function saveSettings(db: Db, s: Settings): void {
+  const store = load(db);
+  store.settings = s;
+  persist(db, store);
+}
+
+export function listHistory(db: Db): Calculation[] {
+  return load(db).history;
+}
+
 export function saveCalculation(db: Db, c: Calculation): void {
-  db.prepare(
-    "INSERT INTO history (id, title, status, createdAt, total, qty, payload) VALUES (@id, @title, @status, @createdAt, @total, @qty, @payload)",
-  ).run(c);
+  const store = load(db);
+  store.history.push(c);
+  persist(db, store);
 }
 
 export function updateCalculation(db: Db, c: Calculation): void {
-  db.prepare(
-    "UPDATE history SET title = @title, status = @status, total = @total, qty = @qty, payload = @payload WHERE id = @id",
-  ).run(c);
+  const store = load(db);
+  store.history = store.history.map((x) => (x.id === c.id ? c : x));
+  persist(db, store);
 }
 
 export function deleteCalculation(db: Db, id: string): void {
-  db.prepare("DELETE FROM history WHERE id = ?").run(id);
+  const store = load(db);
+  store.history = store.history.filter((x) => x.id !== id);
+  persist(db, store);
 }

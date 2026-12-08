@@ -1,14 +1,21 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import Database from "better-sqlite3";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createSchema, getSettings, saveSettings, listHistory, saveCalculation, updateCalculation, deleteCalculation, type Db } from "../src/core/store";
 import { defaultTariffs, defaultMaterials } from "../src/core/defaults";
 
+let dir: string;
 let db: Db;
 
 beforeEach(() => {
-  db = new Database(":memory:") as unknown as Db;
+  dir = mkdtempSync(join(tmpdir(), "raschet-test-"));
+  db = join(dir, "raschet.json");
   createSchema(db);
 });
+
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
 describe("settings", () => {
   it("дефолтные настройки при первом запуске", () => {
     const s = getSettings(db);
@@ -29,21 +36,21 @@ describe("settings", () => {
 });
 
 describe("history", () => {
-  it("сохранение и чтение расчёта", () => {
+  it("сохранение, чтение, правка, удаление", () => {
     const c = {
       id: "MC-0001",
       title: "Опорная пластина",
-      status: "draft",
+      status: "draft" as const,
       createdAt: "2026-12-08T10:00:00Z",
       total: 1880.7,
       qty: 1,
       payload: JSON.stringify({ thicknessMm: 3 }),
     };
-    saveCalculation(db, c as never);
+    saveCalculation(db, c);
     const list = listHistory(db);
     expect(list).toHaveLength(1);
     expect(list[0].title).toBe("Опорная пластина");
-    updateCalculation(db, { ...c, status: "ready" } as never);
+    updateCalculation(db, { ...c, status: "ready" });
     expect(listHistory(db)[0].status).toBe("ready");
     deleteCalculation(db, c.id);
     expect(listHistory(db)).toHaveLength(0);

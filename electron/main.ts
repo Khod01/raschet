@@ -1,7 +1,6 @@
 import { app, BrowserWindow, ipcMain } from "electron";
 import path from "node:path";
 import fs from "node:fs";
-import Database from "better-sqlite3";
 import { analyzeDrawing, listModels } from "./zen";
 import { analyzeDxf } from "../src/core/dxf";
 import {
@@ -22,9 +21,7 @@ let win: BrowserWindow | null = null;
 
 function openDb(): Db {
   if (db) return db;
-  const file = path.join(app.getPath("userData"), "raschet.db");
-  db = new Database(file) as unknown as Db;
-  db.pragma("journal_mode = WAL");
+  db = path.join(app.getPath("userData"), "raschet.json");
   createSchema(db);
   return db;
 }

@@ -14,8 +14,44 @@
     "test": "vitest run",
     "dist": "npm run build && npm run build:electron && electron-builder --win"
   },
+  "build": {
+    "appId": "ru.raschet.app",
+    "productName": "Расчёт",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron-dist/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Расчёт Setup ${version}.exe"
+    },
+    "portable": {
+      "artifactName": "Расчёт.exe"
+    }
+  },
   "dependencies": {
-    "better-sqlite3": "^13.2.0",
     "dxf-parser": "^1.1.2",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
@@ -23,7 +59,6 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
-    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
