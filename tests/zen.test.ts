@@ -39,13 +39,17 @@ describe("parseDrawingData", () => {
 });
 
 describe("analyzeDrawing", () => {
-  it("POST /chat/completions с PDF и разбором ответа", async () => {
+  it("POST /chat/completions с изображениями страниц и разбором ответа", async () => {
     fetchJson({
       choices: [
         { message: { content: '```json\n{"bends":3,"welds":[{"lengthM":0.2,"legMm":3}]}\n```' } },
       ],
     });
-    const data = await analyzeDrawing({ key: "k", model: "subq-savant-1.4-free", pdfBase64: "AAAA" });
+    const data = await analyzeDrawing({
+      key: "k",
+      model: "subq-savant-1.4-free",
+      images: ["data:image/png;base64,AAAA"],
+    });
     expect(data).toEqual({ bends: 3, welds: [{ lengthM: 0.2, legMm: 3 }] });
     const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(url).toContain("/chat/completions");
@@ -56,14 +60,14 @@ describe("analyzeDrawing", () => {
   it("сеть недоступна — понятное сообщение", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("ECONNREFUSED"); }));
     await expect(
-      analyzeDrawing({ key: "k", model: "m", pdfBase64: "AAAA" }),
+      analyzeDrawing({ key: "k", model: "m", images: ["data:image/png;base64,AAAA"] }),
     ).rejects.toThrow("подключени");
   });
 
   it("ИИ вернул мусор — понятное сообщение", async () => {
     fetchJson({ choices: [{ message: { content: "не могу разобрать чертёж" } }] });
     await expect(
-      analyzeDrawing({ key: "k", model: "m", pdfBase64: "AAAA" }),
+      analyzeDrawing({ key: "k", model: "m", images: ["data:image/png;base64,AAAA"] }),
     ).rejects.toThrow("ИИ");
   });
 });

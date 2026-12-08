@@ -81,12 +81,12 @@ const PROMPT = `Ты — технолог-расчётчик. Перед тоб�
 interface AnalyzeArgs {
   key: string;
   model: string;
-  pdfBase64: string;
-  filename?: string;
+  /** data:URL изображений страниц чертежа (PNG/JPEG), готовые в рендерере из PDF */
+  images: string[];
 }
 
 export async function analyzeDrawing(args: AnalyzeArgs): Promise<DrawingData> {
-  const { key, model, pdfBase64, filename = "drawing.pdf" } = args;
+  const { key, model, images } = args;
   const body = {
     model,
     messages: [
@@ -94,17 +94,14 @@ export async function analyzeDrawing(args: AnalyzeArgs): Promise<DrawingData> {
         role: "user",
         content: [
           { type: "text", text: PROMPT },
-          {
-            type: "file",
-            file: { filename, file_data: `data:application/pdf;base64,${pdfBase64}` },
-          },
+          ...images.map((url) => ({ type: "image_url", image_url: { url } })),
         ],
       },
     ],
   };
   const data = await call<{ choices: { message: { content: string } }[] }>(
     `${BASE_URL}/chat/completions`,
-    { method: "POST", headers: headers(key), body: JSON.stringify(body) },
+    { method: "POST", headers: headers(key), body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) },
   );
   const raw = data.choices?.[0]?.message?.content ?? "";
   const parsed = parseDrawingData(raw);

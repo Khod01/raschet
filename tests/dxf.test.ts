@@ -12,6 +12,8 @@ describe("analyzeDxf", () => {
     expect(g.holesAreaM2).toBeCloseTo(0, 6);
     expect(g.holes).toEqual([]);
     expect(g.boundsMm).toEqual({ w: 100, h: 50 });
+    // предпросмотр: 4 отрезка внешнего контура
+    expect(g.preview.segs).toHaveLength(4);
   });
 
   it("пластина с 2 отверстиями Ø10: резка включает контуры отверстий, площадь вычтена", () => {

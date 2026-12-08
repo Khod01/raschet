@@ -86,6 +86,7 @@ export function analyzeDxf(text: string): DxfGeometry {
 
   const segs: Seg[] = [];
   const circles: Circle[] = [];
+  const previewSegs: number[][] = [];
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -109,6 +110,7 @@ export function analyzeDxf(text: string): DxfGeometry {
       track(a.x * scale, a.y * scale);
       track(b.x * scale, b.y * scale);
       cutM += Math.hypot((b.x - a.x) * scale, (b.y - a.y) * scale) / 1000;
+    previewSegs.push([a.x * scale, a.y * scale, b.x * scale, b.y * scale]);
     } else if (type === "CIRCLE") {
       const c = e as unknown as { center: { x: number; y: number }; radius: number };
       if (!c?.center || c.radius == null) continue;
@@ -153,6 +155,10 @@ export function analyzeDxf(text: string): DxfGeometry {
     areaM2: round9(outerArea / 1e6),
     holesAreaM2: round9(holesArea / 1e6),
     boundsMm: { w: round1(w), h: round1(h) },
+    preview: {
+      segs: previewSegs,
+      circles: circles.map((c) => [c.cx, c.cy, c.r]),
+    },
   };
 }
 

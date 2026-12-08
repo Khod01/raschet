@@ -1,27 +1,29 @@
 /// <reference types="vite/client" />
+import type { DxfGeometry, DrawingData } from "./core/types";
+import type { Calculation, Settings } from "./core/store";
 
 declare global {
   interface Window {
     api: {
       settings: {
-        get: () => Promise<unknown>;
-        set: (s: unknown) => Promise<unknown>;
+        get: () => Promise<Settings>;
+        set: (s: Settings) => Promise<boolean>;
       };
       history: {
-        list: () => Promise<unknown[]>;
-        save: (c: unknown) => Promise<unknown>;
-        update: (c: unknown) => Promise<unknown>;
-        delete: (id: string) => Promise<unknown>;
+        list: () => Promise<Calculation[]>;
+        save: (c: Calculation) => Promise<boolean>;
+        update: (c: Calculation) => Promise<boolean>;
+        delete: (id: string) => Promise<boolean>;
       };
       ai: {
-        models: () => Promise<{ id: string; name: string }[]>;
-        analyze: (payload: unknown) => Promise<unknown>;
+        models: (key: string) => Promise<{ models: { id: string; name: string }[]; error: string | null }>;
+        analyze: (payload: { pdfBase64: string; filename?: string }) => Promise<DrawingData>;
       };
       dxf: {
-        metrics: (text: string) => Promise<unknown>;
+        metrics: (text: string) => Promise<DxfGeometry>;
       };
       export: {
-        pdf: (payload: unknown) => Promise<unknown>;
+        pdf: (payload: { html: string; suggestedName: string }) => Promise<{ path: string }>;
       };
     };
   }

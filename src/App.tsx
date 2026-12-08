@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Icon } from "./components/Icon";
-import NewCalc from "./screens/NewCalc";
+import NewCalc, { type Draft } from "./screens/NewCalc";
+import Smeta from "./screens/Smeta";
 import History from "./screens/History";
 import Settings from "./screens/Settings";
 
-type Screen = "new" | "history" | "settings";
+type Screen = "new" | "smeta" | "history" | "settings";
 
 const nav: { id: Screen; label: string; icon: "file" | "card" | "settings" }[] = [
   { id: "new", label: "Новый расчёт", icon: "file" },
@@ -14,12 +15,19 @@ const nav: { id: Screen; label: string; icon: "file" | "card" | "settings" }[] =
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>("new");
-  const [activeCalc, setActiveCalc] = useState<null | { id: string; title: string }>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [historyId, setHistoryId] = useState<string | null>(null);
 
   const open = (s: Screen) => {
-    if (s !== "history") setActiveCalc(null);
+    if (s === "new") {
+      setDraft(null);
+      setHistoryId(null);
+    }
     setScreen(s);
   };
+
+  const navActive = (id: Screen) =>
+    (screen === "new" || screen === "smeta") && id === "new" ? "active" : screen === id ? "active" : "";
 
   return (
     <div className="kit-shell">
@@ -43,11 +51,7 @@ export default function App() {
 
         <nav>
           {nav.map((item) => (
-            <button
-              key={item.id}
-              className={screen === item.id ? "active" : ""}
-              onClick={() => open(item.id)}
-            >
+            <button key={item.id} className={navActive(item.id)} onClick={() => open(item.id)}>
               <Icon name={item.icon} />
               <span>{item.label}</span>
             </button>
@@ -69,8 +73,32 @@ export default function App() {
         </header>
 
         <div className="kit-content">
-          {screen === "new" && <NewCalc />}
-          {screen === "history" && <History onOpen={(id, title) => { setActiveCalc({ id, title }); setScreen("new"); }} />}
+          {screen === "new" && (
+            <NewCalc
+              onComputed={(d) => {
+                setDraft(d);
+                setHistoryId(null);
+                setScreen("smeta");
+              }}
+            />
+          )}
+          {screen === "smeta" && draft && (
+            <Smeta
+              draft={draft}
+              historyId={historyId}
+              onBack={() => setScreen("new")}
+              onSaved={(id) => setHistoryId(id)}
+            />
+          )}
+          {screen === "history" && (
+            <History
+              onOpen={(calc) => {
+                setDraft(calc.draft);
+                setHistoryId(calc.id);
+                setScreen("smeta");
+              }}
+            />
+          )}
           {screen === "settings" && <Settings />}
           <footer>
             <p>Расчёт стоимости производства деталей</p>

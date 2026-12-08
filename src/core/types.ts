@@ -68,6 +68,10 @@ export interface DxfGeometry {
   areaM2: number;
   holesAreaM2: number;
   boundsMm: { w: number; h: number };
+  preview: {
+    segs: number[][];
+    circles: [number, number, number][];
+  };
 }
 
 export interface DrawingData {
