@@ -1,0 +1,83 @@
+import { useState } from "react";
+import { Icon } from "./components/Icon";
+import NewCalc from "./screens/NewCalc";
+import History from "./screens/History";
+import Settings from "./screens/Settings";
+
+type Screen = "new" | "history" | "settings";
+
+const nav: { id: Screen; label: string; icon: "file" | "card" | "settings" }[] = [
+  { id: "new", label: "Новый расчёт", icon: "file" },
+  { id: "history", label: "История", icon: "card" },
+  { id: "settings", label: "Настройки", icon: "settings" },
+];
+
+export default function App() {
+  const [screen, setScreen] = useState<Screen>("new");
+  const [activeCalc, setActiveCalc] = useState<null | { id: string; title: string }>(null);
+
+  const open = (s: Screen) => {
+    if (s !== "history") setActiveCalc(null);
+    setScreen(s);
+  };
+
+  return (
+    <div className="kit-shell">
+      <aside className="kit-sidebar">
+        <div className="brand">
+          <div className="brand-mark">
+            <span />
+            <span />
+            <span />
+          </div>
+          <div>
+            <strong>РАСЧЁТ</strong>
+            <small>ПРОИЗВОДСТВО</small>
+          </div>
+        </div>
+
+        <div className="kit-version">
+          <span>КАЛЬКУЛЯТОР</span>
+          <b>Версия 1.0</b>
+        </div>
+
+        <nav>
+          {nav.map((item) => (
+            <button
+              key={item.id}
+              className={screen === item.id ? "active" : ""}
+              onClick={() => open(item.id)}
+            >
+              <Icon name={item.icon} />
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </nav>
+
+        <div className="sidebar-note">
+          <Icon name="info" size={17} />
+          <p>Резка · гибка · сварка · цинкование. DXF и PDF — в смету за минуту.</p>
+        </div>
+      </aside>
+
+      <main className="kit-main">
+        <header>
+          <div className="mobile-logo">РАСЧЁТ / ПРОИЗВОДСТВО</div>
+          <div className="header-actions">
+            <div className="avatar">Р</div>
+          </div>
+        </header>
+
+        <div className="kit-content">
+          {screen === "new" && <NewCalc />}
+          {screen === "history" && <History onOpen={(id, title) => { setActiveCalc({ id, title }); setScreen("new"); }} />}
+          {screen === "settings" && <Settings />}
+          <footer>
+            <p>Расчёт стоимости производства деталей</p>
+            <span>v1.0 · 2026</span>
+          </footer>
+        </div>
+      </main>
+    </div>
+  );
+}
