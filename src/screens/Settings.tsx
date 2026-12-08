@@ -52,6 +52,7 @@ export default function Settings() {
   const [models, setModels] = useState<{ id: string; name: string }[]>([]);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
+  const [showKey, setShowKey] = useState(false);
 
   useEffect(() => {
     window.api.settings.get().then(setS);
@@ -135,12 +136,20 @@ export default function Settings() {
             <label>API-ключ</label>
             <div className="text-field">
               <input
-                type="password"
+                type={showKey ? "text" : "password"}
                 placeholder="oc_sk_…"
                 value={s.apiKey}
-                onChange={(e) => upd({ apiKey: e.target.value })}
+                onChange={(e) => upd({ apiKey: e.target.value.trim() })}
               />
+              <button
+                className="button ghost small"
+                onClick={() => setShowKey(!showKey)}
+                aria-label="Показать ключ"
+              >
+                <Icon name={showKey ? "close" : "search"} size={14} />
+              </button>
             </div>
+            <small>Ключ из OpenCode Zen (console.opencode.ai). Пробелы обрезаются автоматически.</small>
           </div>
           <div className="field-demo">
             <label>Модель</label>

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { computeSmeta, validateInput } from "../src/core/calc";
-import type { Material, Tariffs } from "../src/core/types";
+import type { Material, OperationKey, Tariffs } from "../src/core/types";
 
 const steel: Material = { id: "st3", name: "Ст3", density: 7850, pricePerTon: 75000, noZinc: false };
 const inox: Material = { id: "inox", name: "Нержавейка", density: 7900, pricePerTon: 260000, noZinc: true };
@@ -36,7 +36,7 @@ const baseInput = {
   welds: [{ lengthM: 0.4, legMm: 4 }],
   material: steel,
   qty: 1,
-  operations: ["cut", "bend", "weld", "zinc"] as const,
+  operations: ["cut", "bend", "weld", "zinc"] as unknown as OperationKey[],
 };
 
 describe("computeSmeta", () => {

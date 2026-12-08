@@ -17,11 +17,13 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>("new");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(null);
+  const [initialMarkup, setInitialMarkup] = useState<number | null>(null);
 
   const open = (s: Screen) => {
     if (s === "new") {
       setDraft(null);
       setHistoryId(null);
+      setInitialMarkup(null);
     }
     setScreen(s);
   };
@@ -78,6 +80,7 @@ export default function App() {
               onComputed={(d) => {
                 setDraft(d);
                 setHistoryId(null);
+                setInitialMarkup(null);
                 setScreen("smeta");
               }}
             />
@@ -86,6 +89,7 @@ export default function App() {
             <Smeta
               draft={draft}
               historyId={historyId}
+              initialMarkup={initialMarkup}
               onBack={() => setScreen("new")}
               onSaved={(id) => setHistoryId(id)}
             />
@@ -95,6 +99,7 @@ export default function App() {
               onOpen={(calc) => {
                 setDraft(calc.draft);
                 setHistoryId(calc.id);
+                setInitialMarkup(calc.markup ?? null);
                 setScreen("smeta");
               }}
             />

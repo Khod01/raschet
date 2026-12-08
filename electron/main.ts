@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import path from "node:path";
 import fs from "node:fs";
 import { analyzeDrawing, listModels } from "./zen";
@@ -45,7 +45,8 @@ export function registerIpc(): void {
     deleteCalculation(openDb(), id);
     return true;
   });
-  ipcMain.handle("ai:models", async (_e, key: string) => {
+  ipcMain.handle("ai:models", async (_e, rawKey: string) => {
+    const key = String(rawKey ?? "").trim();
     try {
       return { models: await listModels(key), error: null };
     } catch (err) {
@@ -73,14 +74,26 @@ export function registerIpc(): void {
   });
   ipcMain.handle("export:pdf", async (_e, payload: { html: string; suggestedName: string }) => {
     if (!win) throw new Error("Окно не открыто");
-    const res = await win.webContents.printToPDF({
-      printBackground: true,
-      pageSize: "A4",
+    const safe = payload.suggestedName.replace(/[\\/:*?"<>|]/g, " ").trim() || "Расчёт.pdf";
+    const { canceled, filePath } = await dialog.showSaveDialog(win, {
+      defaultPath: path.join(app.getPath("documents"), `${safe}.pdf`),
+      filters: [{ name: "PDF", extensions: ["pdf"] }],
     });
-    const dir = app.getPath("documents");
-    const file = path.join(dir, payload.suggestedName);
-    fs.writeFileSync(file, Buffer.from(res));
-    return { path: file };
+    if (canceled || !filePath) return { path: null };
+    const pdfWin = new BrowserWindow({
+      show: false,
+      webPreferences: { offscreen: true },
+    });
+    try {
+      await pdfWin.loadURL(
+        `data:text/html;charset=utf-8,${encodeURIComponent(payload.html)}`,
+      );
+      const res = await pdfWin.webContents.printToPDF({ printBackground: true, pageSize: "A4" });
+      fs.writeFileSync(filePath, Buffer.from(res));
+      return { path: filePath };
+    } finally {
+      pdfWin.destroy();
+    }
   });
 }
 

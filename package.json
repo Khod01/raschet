@@ -12,7 +12,8 @@
     "build": "vite build",
     "build:electron": "node esbuild.mjs",
     "test": "vitest run",
-    "dist": "npm run build && npm run build:electron && electron-builder --win"
+    "dist": "npm run typecheck && npm run build && npm run build:electron && electron-builder --win",
+    "typecheck": "tsc --noEmit"
   },
   "build": {
     "appId": "ru.raschet.app",

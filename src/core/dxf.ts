@@ -109,8 +109,8 @@ export function analyzeDxf(text: string): DxfGeometry {
       segs.push({ x1: a.x * scale, y1: a.y * scale, x2: b.x * scale, y2: b.y * scale });
       track(a.x * scale, a.y * scale);
       track(b.x * scale, b.y * scale);
+      previewSegs.push([a.x * scale, a.y * scale, b.x * scale, b.y * scale]);
       cutM += Math.hypot((b.x - a.x) * scale, (b.y - a.y) * scale) / 1000;
-    previewSegs.push([a.x * scale, a.y * scale, b.x * scale, b.y * scale]);
     } else if (type === "CIRCLE") {
       const c = e as unknown as { center: { x: number; y: number }; radius: number };
       if (!c?.center || c.radius == null) continue;
@@ -119,6 +119,97 @@ export function analyzeDxf(text: string): DxfGeometry {
       track(c.center.x * scale - r, c.center.y * scale - r);
       track(c.center.x * scale + r, c.center.y * scale + r);
       cutM += (2 * Math.PI * r) / 1000;
+    } else if (type === "LWPOLYLINE" || type === "POLYLINE") {
+      const v = e as unknown as { vertices: { x: number; y: number }[]; shape?: boolean; closed?: boolean };
+      const pts = (v.vertices ?? []).map((p) => ({ x: p.x * scale, y: p.y * scale }));
+      if (pts.length < 2) continue;
+      const closedFlag = type === "LWPOLYLINE" ? Boolean(v.shape) : Boolean(v.closed);
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i];
+        const isClosing = i === pts.length - 1;
+        if (isClosing && !closedFlag) break;
+        const b = pts[(i + 1) % pts.length];
+        segs.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+        previewSegs.push([a.x, a.y, b.x, b.y]);
+        track(a.x, a.y);
+        track(b.x, b.y);
+        cutM += Math.hypot(b.x - a.x, b.y - a.y) / 1000;
+      }
+    } else if (type === "ARC") {
+      const c = e as unknown as {
+        center: { x: number; y: number };
+        radius: number;
+        startAngle?: number;
+        endAngle?: number;
+        angleLength?: number;
+      };
+      if (!c?.center || c.radius == null) continue;
+      const r = c.radius * scale;
+      const a0 = c.startAngle ?? 0;
+      const sweep =
+        c.angleLength != null && c.angleLength > 0
+          ? c.angleLength
+          : (c.endAngle ?? 0) - a0 + ((c.endAngle ?? 0) <= a0 ? 2 * Math.PI : 0);
+      cutM += (r * sweep) / 1000;
+      // дуга аппроксимируется хордами — для площади, замыкания контура и предпросмотра
+      const steps = Math.max(6, Math.ceil((sweep / (2 * Math.PI)) * 32));
+      let prev = { x: c.center.x * scale + r * Math.cos(a0), y: c.center.y * scale + r * Math.sin(a0) };
+      track(prev.x, prev.y);
+      for (let i = 1; i <= steps; i++) {
+        const ang = a0 + (sweep * i) / steps;
+        const pt = { x: c.center.x * scale + r * Math.cos(ang), y: c.center.y * scale + r * Math.sin(ang) };
+        segs.push({ x1: prev.x, y1: prev.y, x2: pt.x, y2: pt.y });
+        previewSegs.push([prev.x, prev.y, pt.x, pt.y]);
+        track(pt.x, pt.y);
+        prev = pt;
+      }
+    } else if (type === "ELLIPSE") {
+      const c = e as unknown as {
+        center: { x: number; y: number };
+        majorAxisEndPoint: { x: number; y: number };
+        axisRatio?: number;
+        startAngleDegrees?: number;
+        endAngleDegrees?: number;
+      };
+      if (!c?.center || !c.majorAxisEndPoint) continue;
+      const rx = Math.hypot(c.majorAxisEndPoint.x, c.majorAxisEndPoint.y) * scale;
+      const ry = rx * (c.axisRatio ?? 1);
+      const rot = Math.atan2(c.majorAxisEndPoint.y, c.majorAxisEndPoint.x);
+      const a0 = c.startAngleDegrees ?? 0;
+      const a1 = c.endAngleDegrees ?? 2 * Math.PI;
+      let prev: { x: number; y: number } | null = null;
+      for (let i = 0; i <= 48; i++) {
+        const t = a0 + ((a1 - a0) * i) / 48;
+        const ex = rx * Math.cos(t);
+        const ey = ry * Math.sin(t);
+        const pt = {
+          x: c.center.x * scale + ex * Math.cos(rot) - ey * Math.sin(rot),
+          y: c.center.y * scale + ex * Math.sin(rot) + ey * Math.cos(rot),
+        };
+        track(pt.x, pt.y);
+        if (prev) {
+          segs.push({ x1: prev.x, y1: prev.y, x2: pt.x, y2: pt.y });
+          previewSegs.push([prev.x, prev.y, pt.x, pt.y]);
+          cutM += Math.hypot(pt.x - prev.x, pt.y - prev.y) / 1000;
+        }
+        prev = pt;
+      }
+    } else if (type === "SPLINE") {
+      // аппроксимация по опорным точкам — близко к реальному контуру реза
+      const v = e as unknown as { controlPoints: { x: number; y: number }[]; closed?: boolean };
+      const pts = (v.controlPoints ?? []).map((p) => ({ x: p.x * scale, y: p.y * scale }));
+      if (pts.length < 2) continue;
+      if (v.closed && pts.length > 2) pts.push(pts[0]);
+      let prev: { x: number; y: number } | null = null;
+      for (const pt of pts) {
+        track(pt.x, pt.y);
+        if (prev) {
+          segs.push({ x1: prev.x, y1: prev.y, x2: pt.x, y2: pt.y });
+          previewSegs.push([prev.x, prev.y, pt.x, pt.y]);
+          cutM += Math.hypot(pt.x - prev.x, pt.y - prev.y) / 1000;
+        }
+        prev = pt;
+      }
     }
   }
 

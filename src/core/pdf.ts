@@ -21,6 +21,6 @@ export async function renderPdfToImages(buf: ArrayBuffer): Promise<string[]> {
     await page.render({ canvasContext: ctx, viewport } as never).promise;
     images.push(canvas.toDataURL("image/png"));
   }
-  await doc.destroy();
+  await doc.cleanup();
   return images;
 }

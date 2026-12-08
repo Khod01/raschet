@@ -12,7 +12,7 @@ const api = {
     delete: (id: string) => ipcRenderer.invoke("history:delete", id),
   },
   ai: {
-    models: () => ipcRenderer.invoke("ai:models"),
+    models: (key: string) => ipcRenderer.invoke("ai:models", key),
     analyze: (payload: unknown) => ipcRenderer.invoke("ai:analyze", payload),
   },
   dxf: {

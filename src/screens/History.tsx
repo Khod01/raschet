@@ -6,7 +6,7 @@ import type { Draft } from "./NewCalc";
 export default function History({
   onOpen,
 }: {
-  onOpen: (calc: { id: string; draft: Draft }) => void;
+  onOpen: (calc: { id: string; draft: Draft; markup: number | null }) => void;
 }) {
   const [items, setItems] = useState<Calculation[]>([]);
   const [q, setQ] = useState("");
@@ -21,7 +21,7 @@ export default function History({
 
   const open = async (c: Calculation) => {
     const payload = JSON.parse(c.payload) as { draft: Draft; markup?: number };
-    onOpen({ id: c.id, draft: payload.draft });
+    onOpen({ id: c.id, draft: payload.draft, markup: payload.markup ?? null });
   };
 
   const remove = async (id: string) => {

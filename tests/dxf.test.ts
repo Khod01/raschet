@@ -32,6 +32,19 @@ describe("analyzeDxf", () => {
     expect(g.holes).toEqual([]);
   });
 
+  it("LWPOLYLINE замкнутый прямоугольник 100×50 — как из AutoCAD", () => {
+    const g = analyzeDxf(load("lw-rect.dxf"));
+    expect(g.cutLengthM).toBeCloseTo(0.3, 4);
+    expect(g.areaM2).toBeCloseTo(0.005, 5);
+    expect(g.boundsMm).toEqual({ w: 100, h: 50 });
+  });
+
+  it("ARC 0..180° r=15 — длина π×15, габариты учтены", () => {
+    const g = analyzeDxf(load("arc-half.dxf"));
+    expect(g.cutLengthM).toBeCloseTo((Math.PI * 15) / 1000, 3);
+    expect(g.boundsMm.w).toBeCloseTo(30, 1);
+  });
+
   it("битый файл — понятное исключение", () => {
     expect(() => analyzeDxf("мусор")).toThrow();
   });

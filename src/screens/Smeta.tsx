@@ -10,15 +10,17 @@ const fmt = (x: number) =>
 export default function Smeta({
   draft,
   historyId,
+  initialMarkup,
   onBack,
   onSaved,
 }: {
   draft: Draft;
   historyId: string | null;
+  initialMarkup: number | null;
   onBack: () => void;
   onSaved: (id: string) => void;
 }) {
-  const [markup, setMarkup] = useState(0);
+  const [markup, setMarkup] = useState(initialMarkup ?? draft.settings.tariffs.markupPct);
   const [savedId, setSavedId] = useState<string | null>(historyId);
   const [busy, setBusy] = useState(false);
 
@@ -73,7 +75,9 @@ export default function Smeta({
   const exportPdf = async () => {
     if (!result) return;
     setBusy(true);
-    const rows = result.rows
+    const esc = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const rows = result.rows
       .map(
         (r) =>
           `<tr><td>${r.label}</td><td style="text-align:right">${fmt(r.amount)} ₽</td></tr>`,
@@ -83,16 +87,16 @@ export default function Smeta({
       <style>body{font-family:Arial,sans-serif;color:#17231E;padding:40px}h1{font-size:20px}
       table{width:100%;border-collapse:collapse;margin-top:16px}td{padding:8px;border-bottom:1px solid #ddd}
       .total{font-size:18px;font-weight:bold;margin-top:16px}</style></head><body>
-      <h1>Расчёт № ${savedId ?? "MC-NEW"} — ${draft.title}</h1>
+      <h1>Расчёт № ${esc(savedId ?? "MC-NEW")} — ${esc(draft.title)}</h1>
       <p>${new Date().toLocaleDateString("ru-RU")} · ${draft.material?.name ?? ""} · толщина ${draft.thicknessMm} мм · ${draft.qty} шт.</p>
       <table>${rows}</table>
       <p class="total">Итого: ${fmt(result.total)} ₽</p></body></html>`;
     try {
       const { path } = await window.api.export.pdf({
         html,
-        suggestedName: `Расчёт ${draft.title}.pdf`,
+        suggestedName: `Расчёт ${draft.title}`,
       });
-      alert(`Смета сохранена: ${path}`);
+      if (path) alert(`Смета сохранена: ${path}`);
     } catch (err) {
       alert(`Не удалось сохранить PDF: ${(err as Error).message}`);
     } finally {

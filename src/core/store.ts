@@ -30,7 +30,7 @@ interface Store {
 
 function load(file: Db): Store {
   try {
-    return { history: [], ...(JSON.parse(fs.readFileSync(file, "utf8")) as Store) };
+    return { history: [], ...(JSON.parse(fs.readFileSync(file, "utf8")) as Omit<Store, "history"> & Partial<Store>) };
   } catch {
     return { history: [] };
   }

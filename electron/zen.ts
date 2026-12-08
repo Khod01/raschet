@@ -18,11 +18,19 @@ async function call<T>(url: string, init: RequestInit): Promise<T> {
   } catch {
     throw new Error("Нет подключения к серверу ИИ. Проверьте интернет.");
   }
-  if (res.status === 401 || res.status === 403) {
-    throw new Error("API-ключ отклонён. Проверьте ключ в настройках.");
-  }
   if (!res.ok) {
-    throw new Error(`Ошибка сервера ИИ (HTTP ${res.status})`);
+    let detail = "";
+    try {
+      const body = await res.text();
+      detail = body.slice(0, 120);
+    } catch {
+      /* тело недоступно */
+    }
+    const hint =
+      res.status === 401 || res.status === 403
+        ? "Проверьте, что ключ вставлен целиком (начинается с oc_sk_)."
+        : "Повторите попытку позже.";
+    throw new Error(`Ошибка сервера ИИ (HTTP ${res.status}). ${hint} ${detail}`.trim());
   }
   return (await res.json()) as T;
 }
@@ -50,19 +58,17 @@ export function parseDrawingData(raw: string): DrawingData | null {
   if (bends === null) return null;
   const welds: { lengthM: number; legMm: number }[] = [];
   if (Array.isArray(o.welds)) {
-    for (const w of o.welds) {
+    for (const w of o.welds as unknown[]) {
+      const rec = w as Record<string, unknown> | null;
       if (
-        typeof w === "object" &&
-        w !== null &&
-        typeof (w as Record<string, unknown>).lengthM === "number" &&
-        (w as Record<string, unknown>).lengthM > 0 &&
-        typeof (w as Record<string, unknown>).legMm === "number" &&
-        (w as Record<string, unknown>).legMm > 0
+        typeof rec === "object" &&
+        rec !== null &&
+        typeof rec.lengthM === "number" &&
+        rec.lengthM > 0 &&
+        typeof rec.legMm === "number" &&
+        rec.legMm > 0
       ) {
-        welds.push({
-          lengthM: (w as { lengthM: number }).lengthM,
-          legMm: (w as { legMm: number }).legMm,
-        });
+        welds.push({ lengthM: rec.lengthM as number, legMm: rec.legMm as number });
       }
     }
   }

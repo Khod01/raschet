@@ -115,6 +115,13 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
     });
   }, []);
 
+  useEffect(() => {
+    if (ai) {
+      setManualBends(String(ai.bends));
+      setManualWelds(ai.welds.map((w) => `${Math.round(w.lengthM * 1000)}x${w.legMm}`).join("; "));
+    }
+  }, [ai]);
+
   const material = useMemo(
     () => settings?.materials.find((m) => m.id === materialId) ?? null,
     [settings, materialId],
@@ -169,14 +176,15 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
 
   const compute = () => {
     if (!canCompute || !geometry || !material || !settings) return;
-    const bends = ai ? ai.bends : parseInt(manualBends || "0", 10) || 0;
-    const welds = ai ? ai.welds : parseManualWelds();
     onComputed({
       title: title || dxf!.name,
       dxfName: dxf!.name,
       pdfName: pdf?.name ?? null,
       geometry,
-      ai: { bends, welds },
+      ai: {
+        bends: parseInt(manualBends || "0", 10) || 0,
+        welds: parseManualWelds(),
+      },
       material,
       thicknessMm: Number(thickness),
       qty: Math.max(1, Math.round(Number(qty) || 1)),
@@ -232,38 +240,33 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
         </div>
       )}
 
-      {pdf && aiBusy && (
+      {(ops.bend || ops.weld) && geometry && (
         <div className="component-board">
-          <p>ИИ читает чертёж… это занимает до минуты.</p>
-        </div>
-      )}
-
-      {pdf && aiError && (
-        <div className="component-board">
-          <small className="error-text">{aiError}</small>
-          <span className="board-label">РУЧНОЙ ВВОД</span>
-          <div className="field-demo">
-            <label>Количество линий гиба</label>
-            <div className="text-field"><input value={manualBends} onChange={(e) => setManualBends(e.target.value)} /><b>шт</b></div>
+          <span className="board-label">
+            {pdf && aiBusy ? "ИИ ЧИТАЕТ ЧЕРТЁЖ…" : "ГИБЫ И СВАРНЫЕ ШВЫ"}
+          </span>
+          {pdf && aiBusy && <p>Это занимает до минуты — можно заполнить и вручную.</p>}
+          {pdf && aiError && <small className="error-text">{aiError}</small>}
+          <div className="form-board params-grid">
+            {ops.bend && (
+              <div className="field-demo">
+                <label>Количество линий гиба</label>
+                <div className="text-field"><input value={manualBends} onChange={(e) => setManualBends(e.target.value)} /><b>шт</b></div>
+              </div>
+            )}
+            {ops.weld && (
+              <div className="field-demo">
+                <label>Сварные швы — длина в мм и катет, через «;»</label>
+                <div className="text-field"><input placeholder="300x4; 150x3" value={manualWelds} onChange={(e) => setManualWelds(e.target.value)} /></div>
+                <small>Например: 300x4; 150x3 — шов 300 мм с катетом 4 и шов 150 мм с катетом 3</small>
+              </div>
+            )}
           </div>
-          <div className="field-demo">
-            <label>Сварные швы — длина в мм и катет, через «;»</label>
-            <div className="text-field"><input placeholder="300x4; 150x3" value={manualWelds} onChange={(e) => setManualWelds(e.target.value)} /></div>
-            <small>Например: 300x4; 150x3 — шов 300 мм с катетом 4 и шов 150 мм с катетом 3</small>
-          </div>
-        </div>
-      )}
-
-      {pdf && ai && (
-        <div className="component-board">
-          <span className="board-label">РАЗБОР PDF (ИИ)</span>
-          <div className="metrics">
-            <div><span>Линий гиба</span><b>{ai.bends}</b></div>
-            <div>
-              <span>Сварные швы</span>
-              <b>{ai.welds.length ? ai.welds.map((w) => `${fmt(w.lengthM * 1000)} мм · К${w.legMm}`).join("; ") : "нет"}</b>
+          {ai && (
+            <div className="metrics">
+              <div><span>Разбор PDF (ИИ)</span><b>{ai.bends} гиб(ов) · {ai.welds.length} шов(ов) — подставлено выше, можно править</b></div>
             </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -293,7 +296,7 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
             </div>
             <div className="field-demo">
               <label>Количество</label>
-              <div className="text-field"><input type="number" min="1" step="1" value={qty} onChange={(e) => setQty(e.target.value)} /><b>шт</b></div>
+              <div className="text-field"><input type="number" min="1" step="1" value={qty} onChange={(e) => setQty(e.target.value)} onBlur={() => setQty(String(Math.max(1, Math.round(Number(qty) || 1))))} /><b>шт</b></div>
             </div>
           </div>
 
@@ -322,10 +325,12 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
 
       {geometry && material && (
         <div className="component-board compute-bar">
-          <button className="button primary" onClick={compute} disabled={!ops.cut}>
+          <button className="button primary" onClick={compute} disabled={!canCompute}>
             Рассчитать стоимость <Icon name="arrow" />
           </button>
-          <small>Резка обязательна: деталь начинается с вырезания контура.</small>
+          {Number(thickness) <= 0 && <small className="error-text">Укажите толщину листа больше 0</small>}
+          {Number(qty) < 1 && <small className="error-text">Количество — целое число от 1</small>}
+          {!ops.cut && <small>Резка обязательна: деталь начинается с вырезания контура.</small>}
         </div>
       )}
     </section>

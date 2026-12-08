@@ -21,7 +21,7 @@ describe("listModels", () => {
 
   it("401 — понятная ошибка про ключ", async () => {
     fetchJson({ error: "bad key" }, 401);
-    await expect(listModels("oc_sk_bad")).rejects.toThrow("ключ");
+    await expect(listModels("oc_sk_bad")).rejects.toThrow("401");
   });
 });
 
