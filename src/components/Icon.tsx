@@ -16,6 +16,7 @@ type IconName =
   | "chevron"
   | "info"
   | "file"
+  | "close"
   | "settings";
 
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
@@ -96,6 +97,7 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
         <path d="M14 2.5V7h4M9 12h6M9 16h6" />
       </>
     ),
+    close: <path d="M18 6 6 18M6 6l12 12" />,
     settings: (
       <>
         <circle cx="12" cy="12" r="3" />

@@ -17,7 +17,7 @@ declare global {
       };
       ai: {
         models: (key: string) => Promise<{ models: { id: string; name: string }[]; error: string | null }>;
-        analyze: (payload: { pdfBase64: string; filename?: string }) => Promise<DrawingData>;
+        analyze: (payload: { images: string[] }) => Promise<DrawingData>;
       };
       dxf: {
         metrics: (text: string) => Promise<DxfGeometry>;

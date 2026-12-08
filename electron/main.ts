@@ -55,14 +55,13 @@ export function registerIpc(): void {
       return { models: [], error: (err as Error).message };
     }
   });
-  ipcMain.handle("ai:analyze", async (_e, payload: { pdfBase64: string; filename?: string }) => {
+  ipcMain.handle("ai:analyze", async (_e, payload: { images: string[] }) => {
     const s = getSettings(openDb());
     try {
       return await analyzeDrawing({
         key: s.apiKey,
         model: s.model,
-        pdfBase64: payload.pdfBase64,
-        filename: payload.filename,
+        images: payload.images,
       });
     } catch (err) {
       throw new Error((err as Error).message);

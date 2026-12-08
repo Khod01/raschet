@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import type { DxfGeometry, DrawingData } from "../core/types";
+import type { DxfGeometry, DrawingData, Material, OperationKey } from "../core/types";
 import type { Settings } from "../core/store";
 
 export interface Draft {
@@ -8,7 +8,11 @@ export interface Draft {
   dxfName: string;
   pdfName: string | null;
   geometry: DxfGeometry;
-  ai: DrawingData | null;
+  ai: DrawingData;
+  material: Material;
+  thicknessMm: number;
+  qty: number;
+  operations: OperationKey[];
   settings: Settings;
 }
 
@@ -135,16 +139,12 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
     setAiError(null);
     setAi(null);
     const buf = await f.arrayBuffer();
-    let binary = "";
-    const bytes = new Uint8Array(buf);
-    for (let i = 0; i < bytes.length; i += 0x8000) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    }
-    const base64 = btoa(binary);
-    setPdf({ name: f.name, base64 });
+    setPdf({ name: f.name, base64: "" });
     setAiBusy(true);
     try {
-      const data = await window.api.ai.analyze({ pdfBase64: base64, filename: f.name });
+      const { renderPdfToImages } = await import("../core/pdf");
+      const images = await renderPdfToImages(buf);
+      const data = await window.api.ai.analyze({ images });
       setAi(data);
     } catch (err) {
       setAiError((err as Error).message);
@@ -165,12 +165,7 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
       .filter((w) => w.lengthM > 0);
 
   const canCompute =
-    geometry &&
-    material &&
-    Number(thickness) > 0 &&
-    Number(qty) >= 1 &&
-    dxf &&
-    (ai || !pdf || aiError); // ИИ нужен только если PDF есть и анализ шёл
+    geometry && material && Number(thickness) > 0 && Number(qty) >= 1 && dxf;
 
   const compute = () => {
     if (!canCompute || !geometry || !material || !settings) return;
@@ -182,12 +177,14 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
       pdfName: pdf?.name ?? null,
       geometry,
       ai: { bends, welds },
-      settings,
-      ...(material && { materialId: material.id }),
-      ...(Number(thickness) > 0 && { thicknessMm: Number(thickness) }),
+      material,
+      thicknessMm: Number(thickness),
       qty: Math.max(1, Math.round(Number(qty) || 1)),
-      operations: Object.entries(ops).filter(([, v]) => v).map(([k]) => k),
-    } as Draft & Record<string, unknown>);
+      operations: (Object.entries(ops) as [OperationKey, boolean][])
+        .filter(([, v]) => v)
+        .map(([k]) => k),
+      settings,
+    });
   };
 
   const opCards = [

@@ -1248,3 +1248,34 @@ footer > span {
     width: 100%;
   }
 }
+
+/* ===== Расчёт: экраны приложения ===== */
+
+.file-drop { min-height: 180px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; cursor: pointer; border: 1.5px dashed var(--steel, #69746E); border-radius: 8px; }
+.file-drop.over { border-color: var(--lime, #C8F15A); background: rgba(200, 241, 90, 0.06); }
+
+.newcalc-grid { display: grid; grid-template-columns: 260px 1fr; gap: 24px; align-items: center; }
+.dxf-preview { width: 100%; height: 200px; background: #101815; border-radius: 8px; }
+.metrics { display: grid; gap: 10px; }
+.metrics div { display: flex; justify-content: space-between; gap: 16px; border-bottom: 1px solid rgba(105, 116, 110, 0.25); padding-bottom: 8px; }
+.metrics span { color: #69746E; font-size: 12px; }
+.metrics b { font-size: 14px; }
+
+.params-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.ops-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+
+.compute-bar { display: flex; align-items: center; gap: 16px; }
+.smeta-table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+.smeta-table th, .smeta-table td { padding: 10px 12px; border-bottom: 1px solid rgba(105, 116, 110, 0.25); text-align: left; font-size: 13px; }
+.smeta-table th { color: #69746E; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
+.smeta-table td:last-child, .smeta-table th:last-child { text-align: right; }
+.coeff-table input { width: 90px; }
+.coeff-table td:first-child input { width: auto; }
+.markup-field { max-width: 220px; }
+.smeta-total { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-top: 8px; }
+.smeta-total span { color: #69746E; font-size: 13px; }
+.smeta-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
+.save-bar { display: flex; align-items: center; gap: 12px; }
+.history-search { max-width: 360px; margin-bottom: 16px; }
+.field-demo.wide { grid-column: 1 / -1; }
+.card-actions { display: flex; gap: 8px; }
