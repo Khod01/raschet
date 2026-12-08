@@ -72,6 +72,8 @@ export interface DxfGeometry {
     segs: number[][];
     circles: [number, number, number][];
   };
+  /** внутренние замкнутые контуры — врезки и пазы (вычтены из веса, добавлены к резу) */
+  cutouts: { areaM2: number; wMm: number; hMm: number }[];
 }
 
 export interface DrawingData {

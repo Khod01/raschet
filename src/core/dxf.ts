@@ -34,9 +34,9 @@ function unitsScale(header: Record<string, unknown> | undefined): number {
 }
 
 /** Замыкает отрезки в контуры и считает площадь каждого (формула шнурования). */
-function chainLoops(segs: Seg[]): { area: number; perimeter: number }[] {
+function chainLoops(segs: Seg[]): { area: number; perimeter: number; w: number; h: number }[] {
   const remaining = [...segs];
-  const loops: { area: number; perimeter: number }[] = [];
+  const loops: { area: number; perimeter: number; w: number; h: number }[] = [];
 
   while (remaining.length > 0) {
     const loop: Seg[] = [remaining.pop()!];
@@ -65,11 +65,19 @@ function chainLoops(segs: Seg[]): { area: number; perimeter: number }[] {
 
     let area = 0;
     let perimeter = 0;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
     for (const s of loop) {
       area += s.x1 * s.y2 - s.x2 * s.y1;
       perimeter += Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+      minX = Math.min(minX, s.x1, s.x2);
+      minY = Math.min(minY, s.y1, s.y2);
+      maxX = Math.max(maxX, s.x1, s.x2);
+      maxY = Math.max(maxY, s.y1, s.y2);
     }
-    loops.push({ area: Math.abs(area) / 2, perimeter });
+    loops.push({ area: Math.abs(area) / 2, perimeter, w: maxX - minX, h: maxY - minY });
   }
   return loops;
 }
@@ -87,6 +95,7 @@ export function analyzeDxf(text: string): DxfGeometry {
   const segs: Seg[] = [];
   const circles: Circle[] = [];
   const previewSegs: number[][] = [];
+  const arcPieces: { cx: number; cy: number; r: number; sweep: number; chordStart: number; chordEnd: number }[] = [];
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -145,6 +154,8 @@ export function analyzeDxf(text: string): DxfGeometry {
       };
       if (!c?.center || c.radius == null) continue;
       const r = c.radius * scale;
+      const cx = c.center.x * scale;
+      const cy = c.center.y * scale;
       const a0 = c.startAngle ?? 0;
       const sweep =
         c.angleLength != null && c.angleLength > 0
@@ -153,16 +164,18 @@ export function analyzeDxf(text: string): DxfGeometry {
       cutM += (r * sweep) / 1000;
       // дуга аппроксимируется хордами — для площади, замыкания контура и предпросмотра
       const steps = Math.max(6, Math.ceil((sweep / (2 * Math.PI)) * 32));
-      let prev = { x: c.center.x * scale + r * Math.cos(a0), y: c.center.y * scale + r * Math.sin(a0) };
+      const chordStart = segs.length;
+      let prev = { x: cx + r * Math.cos(a0), y: cy + r * Math.sin(a0) };
       track(prev.x, prev.y);
       for (let i = 1; i <= steps; i++) {
         const ang = a0 + (sweep * i) / steps;
-        const pt = { x: c.center.x * scale + r * Math.cos(ang), y: c.center.y * scale + r * Math.sin(ang) };
+        const pt = { x: cx + r * Math.cos(ang), y: cy + r * Math.sin(ang) };
         segs.push({ x1: prev.x, y1: prev.y, x2: pt.x, y2: pt.y });
         previewSegs.push([prev.x, prev.y, pt.x, pt.y]);
         track(pt.x, pt.y);
         prev = pt;
       }
+      arcPieces.push({ cx, cy, r, sweep, chordStart, chordEnd: segs.length });
     } else if (type === "ELLIPSE") {
       const c = e as unknown as {
         center: { x: number; y: number };
@@ -213,21 +226,56 @@ export function analyzeDxf(text: string): DxfGeometry {
     }
   }
 
+  // Дуги, в сумме составляющие полную окружность (одно и то же место) — это отверстие,
+  // нарисованное полуокружностями: убираем их хорды и регистрируем как CIRCLE
+  const groups = new Map<string, typeof arcPieces>();
+  for (const a of arcPieces) {
+    const key = `${a.cx.toFixed(1)}|${a.cy.toFixed(1)}|${a.r.toFixed(1)}`;
+    const arr = groups.get(key) ?? [];
+    arr.push(a);
+    groups.set(key, arr);
+  }
+  const removeIdx = new Set<number>();
+  const dropPreview = new Set<number>();
+  for (const [, arr] of groups) {
+    const sweep = arr.reduce((s, a) => s + Math.abs(a.sweep), 0);
+    if (sweep >= 2 * Math.PI - 0.05) {
+      const { cx, cy, r } = arr[0];
+      circles.push({ cx, cy, r });
+      for (const a of arr) {
+        for (let i = a.chordStart; i < a.chordEnd; i++) {
+          removeIdx.add(i);
+          dropPreview.add(i);
+        }
+      }
+    }
+  }
+  if (removeIdx.size) {
+    for (let i = segs.length - 1; i >= 0; i--) {
+      if (removeIdx.has(i)) {
+        segs.splice(i, 1);
+        previewSegs.splice(i, 1);
+      }
+    }
+  }
+
   const loops = chainLoops(segs);
   const w = maxX > minX ? maxX - minX : 0;
   const h = maxY > minY ? maxY - minY : 0;
 
-  // Внешний контур — наибольшая по площади петля; остальные петли и окружности — отверстия
+  // Внешний контур — петля с наибольшей площадью; остальные петли — врезки/пазы
   let outerArea = 0;
   let holesArea = 0;
-  for (const l of loops) {
-    if (l.area > outerArea) {
-      holesArea += outerArea;
+  const cutouts: { areaM2: number; wMm: number; hMm: number }[] = [];
+  const outerIdx = loops.reduce((mi, l, i) => (l.area > loops[mi].area ? i : mi), 0);
+  loops.forEach((l, i) => {
+    if (i === outerIdx) {
       outerArea = l.area;
     } else {
       holesArea += l.area;
+      cutouts.push({ areaM2: round9(l.area / 1e6), wMm: round1(l.w), hMm: round1(l.h) });
     }
-  }
+  });
   const holeLimit = Math.min(w, h) / 2 || Infinity;
   const holesByD = new Map<number, number>();
   for (const c of circles) {
@@ -250,6 +298,7 @@ export function analyzeDxf(text: string): DxfGeometry {
       segs: previewSegs,
       circles: circles.map((c) => [c.cx, c.cy, c.r]),
     },
+    cutouts,
   };
 }
 

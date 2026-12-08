@@ -233,6 +233,7 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
             <div className="metrics">
               <div><span>Длина реза</span><b>{fmt(geometry.cutLengthM)} м</b></div>
               <div><span>Отверстия</span><b>{geometry.holes.length ? geometry.holes.map((h) => `Ø${h.d} × ${h.n}`).join(", ") : "нет"}</b></div>
+              <div><span>Врезки / пазы</span><b>{geometry.cutouts.length ? `${geometry.cutouts.length} шт (${fmt(geometry.cutouts.reduce((s, c) => s + c.areaM2, 0) * 10000)} см²)` : "нет"}</b></div>
               <div><span>Габарит</span><b>{fmt(geometry.boundsMm.w)} × {fmt(geometry.boundsMm.h)} мм</b></div>
               <div><span>Площадь</span><b>{fmt(geometry.areaM2 * 10000)} см²</b></div>
             </div>

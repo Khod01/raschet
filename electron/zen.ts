@@ -11,12 +11,20 @@ function headers(key: string): Record<string, string> {
   };
 }
 
-async function call<T>(url: string, init: RequestInit): Promise<T> {
+async function call<T>(url: string, init: RequestInit, retries = 1): Promise<T> {
   let res: Response;
-  try {
-    res = await fetch(url, init);
-  } catch {
-    throw new Error("Нет подключения к серверу ИИ. Проверьте интернет.");
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetch(url, init);
+      break;
+    } catch (err) {
+      const e = err as Error;
+      if (e.name === "TimeoutError" || e.name === "AbortError") {
+        throw new Error("Не дождались ответа ИИ (таймаут 2 мин). Попробуйте ещё раз.");
+      }
+      if (attempt < retries) continue; // разовый сетевой сбой — повторяем
+      throw new Error("Нет подключения к серверу ИИ. Проверьте интернет.");
+    }
   }
   if (!res.ok) {
     let detail = "";
@@ -75,14 +83,38 @@ export function parseDrawingData(raw: string): DrawingData | null {
   return { bends, welds };
 }
 
-const PROMPT = `Ты — технолог-расчётчик. Перед тобой чертёж детали (PDF).
-Найди на чертеже:
-1. Линии гиба — количество линий сгиба детали.
-2. Сварные швы — для каждого шва: длина в метрах (суммируй одинаковые участки в один шов) и катет шва в мм (обозначается как К3, К4, К5 и т.п. — цифра и есть катет).
-Если швов или гибов нет — верни пустой список/ноль.
+const PROMPT = `Ты — опытный технолог-расчётчик. Перед тобой чертёж детали из листового металла (возможно, сборочный чертёж с развёрткой и сечением). Найди на нём:
+
+1. ЛИНИИ ГИБА — сколько раз деталь согнута:
+   • На развёртке (плоская заготовка) линии гиба — прямые параллельные линии через деталь, часто со штриховой осевой.
+   • В сечении/разрезе изогнутой детали каждый поворот контура с радиусом (R5,5, R2 и т.п.) — это ОДИН гиб.
+   • Изогнутый П- или Ш-образный профиль = 2 гиба. Уголок Г-образный = 1 гиб.
+   Считай аккуратно по всем видам чертежа.
+
+2. СВАРНЫЕ ШВЫ — для каждого шва длина в метрах и катет в мм:
+   • Обозначения на чертеже: Т1/Т3/У4 с выноской, «№1», «Сварные швы по ГОСТ 14771-76».
+   • Катет — цифра после «К» (К3, К4, К5) или текстом «катет 4». Если катет нигде не указан — прими 4.
+   • Длину шва бери из размеров или по длине кромки.
+
 Ответь СТРОГО одним JSON-объектом без пояснений:
 {"bends": <число>, "welds": [{"lengthM": <метры>, "legMm": <мм>}]}
-Дробные значения — через точку. Если на чертеже нет данных о катете, используй 4.`;
+Дробные значения — через точку. Если швов нет — пустой список; если деталь плоская без гибов — bends: 0.`;
+
+function chatBody(model: string, images: string[], retryNote: string) {
+  return {
+    model,
+    temperature: 0,
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: PROMPT + retryNote },
+          ...images.map((url) => ({ type: "image_url", image_url: { url } })),
+        ],
+      },
+    ],
+  };
+}
 
 interface AnalyzeArgs {
   key: string;
@@ -93,24 +125,24 @@ interface AnalyzeArgs {
 
 export async function analyzeDrawing(args: AnalyzeArgs): Promise<DrawingData> {
   const { key, model, images } = args;
-  const body = {
-    model,
-    messages: [
-      {
-        role: "user",
-        content: [
-          { type: "text", text: PROMPT },
-          ...images.map((url) => ({ type: "image_url", image_url: { url } })),
-        ],
-      },
-    ],
+  const ask = (retryNote = "") =>
+    call<{ choices: { message: { content: string } }[] }>(`${BASE_URL}/chat/completions`, {
+      method: "POST",
+      headers: headers(key),
+      body: JSON.stringify(chatBody(model, images, retryNote)),
+      signal: AbortSignal.timeout(120_000),
+    });
+
+  const read = (data: { choices: { message: { content: string } }[] }) => {
+    const raw = data.choices?.[0]?.message?.content ?? "";
+    return parseDrawingData(raw);
   };
-  const data = await call<{ choices: { message: { content: string } }[] }>(
-    `${BASE_URL}/chat/completions`,
-    { method: "POST", headers: headers(key), body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) },
-  );
-  const raw = data.choices?.[0]?.message?.content ?? "";
-  const parsed = parseDrawingData(raw);
+
+  let parsed = read(await ask());
+  // переспрос при пустом результате: модель могла пропустить гибы/швы
+  if (parsed && parsed.bends === 0 && parsed.welds.length === 0) {
+    parsed = read(await ask("\n\nВНИМАНИЕ: перепроверь чертёж ещё раз. Плоская деталь без единого гиба и без швов — редкость. Ищи линии гиба на развёртке и в сечении."));
+  }
   if (!parsed) {
     throw new Error("ИИ не смог разобрать чертёж. Введите гибы и швы вручную.");
   }

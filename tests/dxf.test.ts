@@ -45,6 +45,25 @@ describe("analyzeDxf", () => {
     expect(g.boundsMm.w).toBeCloseTo(30, 1);
   });
 
+  it("отверстие из двух дуг (полуокружностей) Ø10 — вычитается из веса", () => {
+    const g = analyzeDxf(load("hole-from-arcs.dxf"));
+    expect(g.holes).toEqual([{ d: 10, n: 1 }]);
+    expect(g.holesAreaM2).toBeCloseTo(Math.PI * 0.005 ** 2, 7);
+    expect(g.cutLengthM).toBeCloseTo(0.3 + 2 * Math.PI * 0.005, 4);
+    expect(g.areaM2).toBeCloseTo(0.005, 5);
+  });
+
+  it("паз (2 дуги + 2 линии) — врезка: вычтена и показана отдельно", () => {
+    const g = analyzeDxf(load("slot-hole.dxf"));
+    // паз 10×10 мм + 2 полукруга r5: площадь 100 + π·25 ≈ 178.5 мм² (хорды — погрешность <1%)
+    expect(g.cutouts).toHaveLength(1);
+    const slotAreaMm2 = g.cutouts[0].areaM2 * 1e6;
+    expect(slotAreaMm2).toBeGreaterThan(175);
+    expect(slotAreaMm2).toBeLessThan(182);
+    expect(g.holesAreaM2 * 1e6).toBeCloseTo(slotAreaMm2, 3);
+    expect(g.cutLengthM).toBeCloseTo(0.3 + (2 * Math.PI * 5 + 2 * 10) / 1000, 3);
+  });
+
   it("битый файл — понятное исключение", () => {
     expect(() => analyzeDxf("мусор")).toThrow();
   });

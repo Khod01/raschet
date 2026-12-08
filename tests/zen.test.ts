@@ -55,6 +55,21 @@ describe("analyzeDrawing", () => {
     expect(url).toContain("/chat/completions");
     expect(init.body).toContain("AAAA");
     expect(init.body).toContain("subq-savant-1.4-free");
+    expect(JSON.parse(init.body).temperature).toBe(0);
+  });
+
+  it("пустой ответ → переспрос → берёт второй результат", async () => {
+    const f = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: '{"bends":0,"welds":[]}' } }] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: '{"bends":2,"welds":[]}' } }] }), { status: 200 }));
+    vi.stubGlobal("fetch", f);
+    const data = await analyzeDrawing({
+      key: "k",
+      model: "m",
+      images: ["data:image/png;base64,AAAA"],
+    });
+    expect(data.bends).toBe(2);
+    expect(f).toHaveBeenCalledTimes(2);
   });
 
   it("сеть недоступна — понятное сообщение", async () => {
@@ -62,6 +77,25 @@ describe("analyzeDrawing", () => {
     await expect(
       analyzeDrawing({ key: "k", model: "m", images: ["data:image/png;base64,AAAA"] }),
     ).rejects.toThrow("подключени");
+  });
+
+  it("разовый сетевой сбой → повтор → успех", async () => {
+    const f = vi.fn()
+      .mockRejectedValueOnce(new Error("ECONNRESET"))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: '{"bends":1,"welds":[]}' } }] }), { status: 200 }));
+    vi.stubGlobal("fetch", f);
+    const data = await analyzeDrawing({ key: "k", model: "m", images: ["data:image/png;base64,AAAA"] });
+    expect(data.bends).toBe(1);
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it("таймаут — понятное сообщение про ожидание", async () => {
+    const abort = new Error("The operation was aborted due to timeout");
+    abort.name = "TimeoutError";
+    vi.stubGlobal("fetch", vi.fn(async () => { throw abort; }));
+    await expect(
+      analyzeDrawing({ key: "k", model: "m", images: ["data:image/png;base64,AAAA"] }),
+    ).rejects.toThrow("Не дождались");
   });
 
   it("ИИ вернул мусор — понятное сообщение", async () => {
