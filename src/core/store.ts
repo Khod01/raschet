@@ -48,15 +48,25 @@ export function createSchema(db: Db): void {
 }
 
 export function getSettings(db: Db): Settings {
+  const d = defaultTariffs();
   const s =
     load(db).settings ?? {
       apiKey: "",
       model: "subq-savant-1.4-free",
-      tariffs: defaultTariffs(),
+      tariffs: d,
       materials: defaultMaterials(),
       sheet: defaultSheet(),
     };
-  return { ...s, sheet: s.sheet ?? defaultSheet() };
+  return {
+    ...s,
+    sheet: s.sheet ?? defaultSheet(),
+    tariffs: {
+      ...d,
+      ...s.tariffs,
+      pierceEach: s.tariffs?.pierceEach ?? d.pierceEach,
+      gapByThickness: s.tariffs?.gapByThickness?.length ? s.tariffs.gapByThickness : d.gapByThickness,
+    },
+  };
 }
 
 export function saveSettings(db: Db, s: Settings): void {

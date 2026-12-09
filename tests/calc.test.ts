@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeSmeta, validateInput } from "../src/core/calc";
+import { computeSmeta, partsOnSheet, validateInput } from "../src/core/calc";
 import type { Material, OperationKey, SmetaInput, Tariffs } from "../src/core/types";
 
 const steel: Material = {
@@ -25,6 +25,12 @@ const baseTariffs: Tariffs = {
   zincPerTon: 36000,
   markupPct: 0,
   pierceEach: 10,
+  gapByThickness: [
+    { maxMm: 2, gapMm: 3 },
+    { maxMm: 6, gapMm: 5 },
+    { maxMm: 12, gapMm: 6 },
+    { maxMm: Infinity, gapMm: 8 },
+  ],
   cutThicknessK: [
     { maxMm: 2, k: 0.8 },
     { maxMm: 6, k: 1.0 },
@@ -98,6 +104,15 @@ describe("computeSmeta", () => {
     expect(r.rows.map((x) => x.key).sort()).toEqual(["cut", "metal", "weld"]);
   });
 
+  it("без резки металл не начисляется (детали привезены готовыми)", () => {
+    const r = computeSmeta(
+      { ...baseInput, operations: ["bend", "weld"], areaM2: 0, holesAreaM2: 0, manualWeightKg: null },
+      baseTariffs,
+      0,
+    );
+    expect(r.rows.map((x) => x.key).sort()).toEqual(["bend", "weld"]);
+  });
+
   it("цинкование недоступно для материалов с noZinc", () => {
     const r = computeSmeta(
       { ...baseInput, material: inox, operations: ["cut", "zinc"] },
@@ -153,6 +168,15 @@ describe("новые функции", () => {
     expect(r.rows.find((x) => x.key === "metal")!.amount).toBeCloseTo(5519.53125 / 4, 2);
   });
 
+  it("partsOnSheet: сетка с зазором, лучший из двух поворотов", () => {
+    // зазор 5: 1250×2500, деталь 134×102 → 9×23=207; поворот 11×18=198 → 207
+    expect(partsOnSheet(1250, 2500, 134, 102, 5)).toBe(207);
+    expect(partsOnSheet(1250, 2500, 134, 102, 0)).toBe(9 * 24);
+    // деталь длиннее листа в одном повороте → 0, в другом 9
+    expect(partsOnSheet(3000, 1000, 2500, 100, 3)).toBe(9);
+    expect(partsOnSheet(2000, 1000, 2500, 100, 3)).toBe(0);
+  });
+
   it("без листа — старая формула с отходом", () => {
     const r = computeSmeta({ ...baseInput, partsPerSheet: 0, sheet: null }, baseTariffs, 0);
     expect(r.rows.find((x) => x.key === "metal")!.amount).toBeCloseTo(995.28, 1);
@@ -168,8 +192,39 @@ describe("validateInput", () => {  it("толщина 0 — ошибка", () =>
   });
   it("вес 0 — ошибка", () => {
     expect(validateInput({ ...baseInput, areaM2: 0, holesAreaM2: 0 })).toContain(
-      "Не найдена геометрия детали в DXF",
+      "Укажите вес детали вручную",
     );
+  });
+
+  it("без резки DXF не нужен: только гибка и сварка — без материала и веса", () => {
+    expect(
+      validateInput({ ...baseInput, operations: ["bend", "weld"], material: null, areaM2: 0, holesAreaM2: 0 }),
+    ).toEqual([]);
+  });
+
+  it("металл/цинк без DXF — нужен вес вручную", () => {
+    const errors = validateInput({
+      ...baseInput,
+      operations: ["zinc"],
+      material: null,
+      areaM2: 0,
+      holesAreaM2: 0,
+      manualWeightKg: null,
+    });
+    expect(errors).toContain("Выберите материал");
+    expect(errors).toContain("Укажите вес детали вручную");
+  });
+
+  it("ручной вес используется для металла и цинкования", () => {
+    const r = computeSmeta(
+      { ...baseInput, areaM2: 0, holesAreaM2: 0, manualWeightKg: 5 },
+      baseTariffs,
+      0,
+    );
+    expect(r.weightKg).toBe(5);
+    // металл: 5 кг × 75 ₽/кг × 1.15; цинк: 5 кг × 36 ₽/кг
+    expect(r.rows.find((x) => x.key === "metal")!.amount).toBeCloseTo(431.25, 2);
+    expect(r.rows.find((x) => x.key === "zinc")!.amount).toBeCloseTo(180, 2);
   });
   it("корректный ввод — без ошибок", () => {
     expect(validateInput(baseInput)).toEqual([]);

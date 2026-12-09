@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
 import type { Material, Tariffs } from "../core/types";
 import type { Settings } from "../core/store";
+import { defaultTariffs } from "../core/defaults";
 
 const num = (v: string) => (Number.isFinite(parseFloat(v.replace(",", "."))) ? parseFloat(v.replace(",", ".")) : 0);
 
@@ -12,7 +13,7 @@ function NumberTable({
   onChange,
 }: {
   title: string;
-  rows: { maxMm?: number; legMm?: number; k: number }[];
+  rows: { maxMm?: number; legMm?: number; k?: number; gapMm?: number }[];
   columns: [string, string];
   onChange: (i: number, field: "k", value: number) => void;
 }) {
@@ -34,7 +35,7 @@ function NumberTable({
                 <input
                   type="number"
                   step="0.1"
-                  value={r.k}
+                  value={r.k ?? r.gapMm ?? 0}
                   onChange={(e) => onChange(i, "k", num(e.target.value))}
                 />
               </td>
@@ -54,8 +55,20 @@ export default function Settings() {
   const [testing, setTesting] = useState(false);
   const [showKey, setShowKey] = useState(false);
 
+  // При загрузке старых настроек без gapByThickness — дополнить дефолтом
   useEffect(() => {
-    window.api.settings.get().then(setS);
+    window.api.settings.get().then((loaded) => {
+      if (!loaded.tariffs.gapByThickness?.length) {
+        const merged = {
+          ...loaded,
+          tariffs: { ...defaultTariffs(), ...loaded.tariffs, gapByThickness: defaultTariffs().gapByThickness },
+        };
+        setS(merged);
+        window.api.settings.set(merged);
+      } else {
+        setS(loaded);
+      }
+    });
   }, []);
 
   const save = async (next?: Settings) => {
@@ -320,17 +333,6 @@ export default function Settings() {
               <b>мм</b>
             </div>
           </div>
-          <div className="field-demo">
-            <label>Межконтурный рез (kerf)</label>
-            <div className="text-field">
-              <input
-                type="number"
-                value={s.sheet.kerf}
-                onChange={(e) => upd({ sheet: { ...s.sheet, kerf: num(e.target.value) } })}
-              />
-              <b>мм</b>
-            </div>
-          </div>
         </div>
 
         <NumberTable
@@ -353,6 +355,17 @@ export default function Settings() {
               idx === i ? { ...r, k: v } : r,
             );
             updTariffs({ weldLegK });
+          }}
+        />
+        <NumberTable
+          title="Зазор между деталями на листе по толщине металла"
+          columns={["Толщина до, мм", "Зазор, мм"]}
+          rows={s.tariffs.gapByThickness}
+          onChange={(i, _f, v) => {
+            const gapByThickness = s.tariffs.gapByThickness.map((r, idx) =>
+              idx === i ? { ...r, gapMm: v } : r,
+            );
+            updTariffs({ gapByThickness });
           }}
         />
       </div>

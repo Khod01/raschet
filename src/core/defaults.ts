@@ -10,6 +10,12 @@ export function defaultTariffs(): Tariffs {
     zincPerTon: 36000,
     markupPct: 0,
     pierceEach: 10,
+    gapByThickness: [
+      { maxMm: 2, gapMm: 3 },
+      { maxMm: 6, gapMm: 5 },
+      { maxMm: 12, gapMm: 6 },
+      { maxMm: Infinity, gapMm: 8 },
+    ],
     cutThicknessK: [
       { maxMm: 2, k: 0.8 },
       { maxMm: 6, k: 1.0 },

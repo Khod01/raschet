@@ -22,6 +22,11 @@ export interface LegCoeff {
   k: number;
 }
 
+export interface GapCoeff {
+  maxMm: number;
+  gapMm: number;
+}
+
 export interface PriceTier {
   maxMm: number;
   pricePerTon: number;
@@ -36,6 +41,8 @@ export interface Tariffs {
   markupPct: number;
   /** ₽ за один прокол (врезку) лазера */
   pierceEach: number;
+  /** зазор между деталями на листе по толщине металла */
+  gapByThickness: GapCoeff[];
   cutThicknessK: RangeCoeff[];
   weldLegK: LegCoeff[];
 }
@@ -64,6 +71,8 @@ export interface SmetaInput {
   partsPerSheet: number;
   /** размер листа в мм */
   sheet: { w: number; h: number } | null;
+  /** вес детали вручную (когда DXF нет, а вес нужен для металла/цинкования) */
+  manualWeightKg?: number | null;
 }
 
 export interface SmetaRow {

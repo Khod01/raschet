@@ -33,6 +33,19 @@ describe("settings", () => {
     expect(s2.apiKey).toBe("oc_sk_test");
     expect(s2.tariffs.cutPerMeter).toBe(50);
   });
+  it("старые настройки без gapByThickness/pierceEach дополняются дефолтами", () => {
+    saveSettings(db, {
+      apiKey: "k",
+      model: "m",
+      tariffs: { wasteRate: 0.15, cutPerMeter: 35, bendEach: 40, weldPerMeter: 800, zincPerTon: 36000, markupPct: 0, cutThicknessK: [], weldLegK: [] } as never,
+      materials: [],
+      sheet: { w: 1000, h: 2000, kerf: 3 },
+    } as never);
+    const s = getSettings(db);
+    expect(s.tariffs.pierceEach).toBe(10);
+    expect(s.tariffs.gapByThickness).toHaveLength(4);
+    expect(s.sheet.w).toBe(1000);
+  });
 });
 
 describe("history", () => {

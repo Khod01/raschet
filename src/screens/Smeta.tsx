@@ -26,10 +26,10 @@ export default function Smeta({
 
   const input = useMemo(
     () => ({
-      cutLengthM: draft.geometry.cutLengthM,
-      holes: draft.geometry.holes,
-      areaM2: draft.geometry.areaM2,
-      holesAreaM2: draft.geometry.holesAreaM2,
+      cutLengthM: draft.geometry?.cutLengthM ?? 0,
+      holes: draft.geometry?.holes ?? [],
+      areaM2: draft.geometry?.areaM2 ?? 0,
+      holesAreaM2: draft.geometry?.holesAreaM2 ?? 0,
       thicknessMm: draft.thicknessMm,
       bends: draft.ai?.bends ?? 0,
       welds: draft.ai?.welds ?? [],
@@ -37,9 +37,10 @@ export default function Smeta({
       qty: draft.qty,
       operations: draft.operations,
       customerMetal: draft.customerMetal ?? false,
-      piercings: draft.geometry.contours ?? 0,
+      piercings: draft.geometry?.contours ?? 0,
       partsPerSheet: draft.partsPerSheet ?? 0,
       sheet: draft.sheet ?? null,
+      manualWeightKg: draft.manualWeightKg ?? null,
     }),
     [draft],
   );

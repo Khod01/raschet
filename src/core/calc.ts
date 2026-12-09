@@ -1,5 +1,25 @@
 import { round2, type Material, type MetalInfo, type OperationKey, type SmetaInput, type SmetaResult, type SmetaRow, type Tariffs } from "./types";
 
+/**
+ * Сеточная раскладка габарита детали на лист: оба поворота, лучший вариант.
+ * Зазор (gap) — междетальное расстояние и край листа.
+ */
+export function partsOnSheet(sheetW: number, sheetH: number, bw: number, bh: number, gap: number): number {
+  if (!(sheetW > 0 && sheetH > 0 && bw > 0 && bh > 0)) return 0;
+  const grid = (pw: number, ph: number) =>
+    Math.max(0, Math.floor((sheetW + gap) / (pw + gap))) *
+    Math.max(0, Math.floor((sheetH + gap) / (ph + gap)));
+  return Math.max(grid(bw, bh), grid(bh, bw));
+}
+
+/** Зазор между деталями по таблице толщин */
+export function gapFor(tariffs: Tariffs, thicknessMm: number): number {
+  for (const g of tariffs.gapByThickness) {
+    if (thicknessMm <= g.maxMm) return g.gapMm;
+  }
+  return 3;
+}
+
 /** Цена материала ₽/т с учётом таблицы толщин */
 export function materialPrice(material: Material, thicknessMm: number): number {
   if (material.priceTiers?.length) {
@@ -10,8 +30,9 @@ export function materialPrice(material: Material, thicknessMm: number): number {
   return material.pricePerTon;
 }
 
-/** Вес детали, кг: (площадь − отверстия) × толщина × плотность */
+/** Вес детали, кг: ручной ввод, либо (площадь − отверстия) × толщина × плотность */
 export function partWeightKg(input: SmetaInput): number {
+  if (input.manualWeightKg != null && input.manualWeightKg > 0) return input.manualWeightKg;
   const { areaM2, holesAreaM2, thicknessMm, material } = input;
   if (!material) return 0;
   return (areaM2 - holesAreaM2) * (thicknessMm / 1000) * material.density;
@@ -53,7 +74,8 @@ export function computeSmeta(input: SmetaInput, tariffs: Tariffs, markupPct: num
   const rows: SmetaRow[] = [];
 
   let metalInfo: MetalInfo | null = null;
-  if (!input.customerMetal) {
+  // металл считается только когда мы сами режем (есть резка) и металл не давальческий
+  if (!input.customerMetal && ops.has("cut")) {
     const pricePerTon = materialPrice(input.material!, input.thicknessMm);
     let metalAmount: number;
     if (input.partsPerSheet > 0 && input.sheet) {
@@ -111,9 +133,24 @@ export function computeSmeta(input: SmetaInput, tariffs: Tariffs, markupPct: num
 
 export function validateInput(input: SmetaInput): string[] {
   const errors: string[] = [];
-  if (!input.material) errors.push("Выберите материал");
-  if (!(input.thicknessMm > 0)) errors.push("Укажите толщину листа больше 0");
-  const w = partWeightKg(input);
-  if (!(w > 0)) errors.push("Не найдена геометрия детали в DXF");
+  const ops = new Set(input.operations);
+
+  // резка требует DXF-геометрию (длину реза из контура)
+  if (ops.has("cut") && !(input.cutLengthM > 0)) {
+    errors.push("Для резки загрузите DXF с контуром детали");
+  }
+
+  // металл и цинкование требуют материал и вес
+  if (ops.has("zinc") || (!input.customerMetal && ops.has("cut"))) {
+    if (!input.material) errors.push("Выберите материал");
+    const w = partWeightKg(input);
+    if (!(w > 0)) errors.push("Укажите вес детали вручную");
+  }
+
+  // толщина нужна только резке (коэффициент реза)
+  if (ops.has("cut") && !(input.thicknessMm > 0)) {
+    errors.push("Укажите толщину листа больше 0");
+  }
+
   return errors;
 }

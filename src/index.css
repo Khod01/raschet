@@ -1278,6 +1278,14 @@ footer > span {
 .save-bar { display: flex; align-items: center; gap: 12px; }
 .history-search { max-width: 360px; margin-bottom: 16px; }
 .field-demo.wide { grid-column: 1 / -1; }
+/* ===== Увеличенный интерфейс ===== */
+.kit-shell { zoom: 1.15; }
+.section-heading p { font-size: 15px !important; color: #45514b !important; }
+.metrics span, .smeta-total span, .sheet-info, .card-overline, .board-label + small { font-size: 14px !important; }
+.component-board small, .field-demo small { font-size: 13.5px !important; color: #45514b !important; }
+.metrics b { font-size: 16px !important; }
+.kit-content { font-size: 15px; }
+
 /* ===== Расчёт: новые блоки ===== */
 .control-line { display: flex; align-items: flex-start; gap: 12px; margin: 12px 0; cursor: pointer; }
 .control-line .checkbox { margin-top: 2px; flex-shrink: 0; }
