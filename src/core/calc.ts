@@ -1,4 +1,14 @@
-import { round2, type Material, type OperationKey, type SmetaInput, type SmetaResult, type SmetaRow, type Tariffs } from "./types";
+import { round2, type Material, type MetalInfo, type OperationKey, type SmetaInput, type SmetaResult, type SmetaRow, type Tariffs } from "./types";
+
+/** Цена материала ₽/т с учётом таблицы толщин */
+export function materialPrice(material: Material, thicknessMm: number): number {
+  if (material.priceTiers?.length) {
+    for (const t of material.priceTiers) {
+      if (thicknessMm <= t.maxMm) return t.pricePerTon;
+    }
+  }
+  return material.pricePerTon;
+}
 
 /** Вес детали, кг: (площадь − отверстия) × толщина × плотность */
 export function partWeightKg(input: SmetaInput): number {
@@ -42,17 +52,38 @@ export function computeSmeta(input: SmetaInput, tariffs: Tariffs, markupPct: num
 
   const rows: SmetaRow[] = [];
 
-  rows.push({
-    key: "metal",
-    label: labels.metal,
-    amount: round2(weightTon * input.material!.pricePerTon * (1 + tariffs.wasteRate)),
-  });
+  let metalInfo: MetalInfo | null = null;
+  if (!input.customerMetal) {
+    const pricePerTon = materialPrice(input.material!, input.thicknessMm);
+    let metalAmount: number;
+    if (input.partsPerSheet > 0 && input.sheet) {
+      // металл по листам: лист цельный, отход не применяется
+      const sheetM2 = (input.sheet.w * input.sheet.h) / 1e6;
+      const sheetWeightKg = sheetM2 * (input.thicknessMm / 1000) * input.material!.density;
+      const sheetCost = round2((sheetWeightKg / 1000) * pricePerTon);
+      const sheets = Math.ceil(qty / input.partsPerSheet);
+      metalAmount = round2((sheets * sheetCost) / qty);
+      metalInfo = {
+        sheets,
+        partsPerSheet: input.partsPerSheet,
+        sheetWeightKg: round2(sheetWeightKg),
+        sheetCost,
+      };
+    } else {
+      metalAmount = round2(weightTon * pricePerTon * (1 + tariffs.wasteRate));
+    }
+    rows.push({ key: "metal", label: labels.metal, amount: metalAmount });
+  }
 
   if (ops.has("cut")) {
+    const pierceCost = input.piercings * tariffs.pierceEach;
     rows.push({
       key: "cut",
       label: labels.cut,
-      amount: round2(input.cutLengthM * tariffs.cutPerMeter * thicknessK(tariffs, input.thicknessMm)),
+      amount: round2(
+        input.cutLengthM * tariffs.cutPerMeter * thicknessK(tariffs, input.thicknessMm) +
+          pierceCost,
+      ),
     });
   }
   if (ops.has("bend")) {
@@ -75,7 +106,7 @@ export function computeSmeta(input: SmetaInput, tariffs: Tariffs, markupPct: num
 
   const unitTotal = round2(rows.reduce((s, r) => s + r.amount, 0));
   const total = round2(unitTotal * qty * (1 + markupPct / 100));
-  return { rows, total, unitTotal, weightKg: round2(weightKg) };
+  return { rows, total, unitTotal, weightKg: round2(weightKg), metalInfo };
 }
 
 export function validateInput(input: SmetaInput): string[] {

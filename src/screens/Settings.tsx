@@ -115,6 +115,47 @@ export default function Settings() {
     setS({ ...s, materials: s.materials.filter((_, idx) => idx !== i) });
   };
 
+  // === цена металла по толщине ===
+  const [tierMatId, setTierMatId] = useState("");
+  const tierMaterial = s?.materials.find((m) => m.id === (tierMatId || s?.materials[0]?.id)) ?? null;
+  const tiers = tierMaterial?.priceTiers ?? [];
+
+  const setTiers = (next: { maxMm: number; pricePerTon: number }[]) => {
+    if (!s || !tierMaterial) return;
+    const materials = s.materials.map((m) =>
+      m.id === tierMaterial.id ? { ...m, priceTiers: next } : m,
+    );
+    setS({ ...s, materials });
+  };
+
+  const updTier = (i: number, patch: Partial<{ maxMm: number; pricePerTon: number }>) => {
+    const next = tiers.map((t, idx) =>
+      idx === i ? { ...t, ...patch, maxMm: idx === tiers.length - 1 ? Infinity : patch.maxMm ?? t.maxMm } : t,
+    );
+    setTiers(next);
+  };
+
+  const addTier = () => {
+    if (!s || !tierMaterial) return;
+    const last = tiers[tiers.length - 1];
+    const base = { maxMm: Infinity, pricePerTon: last?.pricePerTon ?? tierMaterial.pricePerTon };
+    const next = [
+      ...(tiers.length ? tiers.slice(0, -1) : []),
+      { maxMm: last?.maxMm === Infinity ? Infinity : (tiers.length ? Infinity : 2), pricePerTon: base.pricePerTon },
+      { maxMm: Infinity, pricePerTon: base.pricePerTon },
+    ];
+    setTiers(next.length ? next : [{ maxMm: Infinity, pricePerTon: tierMaterial.pricePerTon }]);
+  };
+
+  const removeTier = (i: number) => {
+    if (tiers.length <= 1) return;
+    const next = tiers.filter((_, idx) => idx !== i);
+    if (next.length && next[next.length - 1].maxMm !== Infinity) {
+      next[next.length - 1] = { ...next[next.length - 1], maxMm: Infinity };
+    }
+    setTiers(next);
+  };
+
   const fmt = (x: number) => x.toLocaleString("ru-RU");
 
   if (!s) return <section className="kit-section"><p>Загрузка…</p></section>;
@@ -246,6 +287,50 @@ export default function Settings() {
               <b>%</b>
             </div>
           </div>
+          <div className="field-demo">
+            <label>Врезка (прокол) лазера</label>
+            <div className="text-field">
+              <input
+                type="number"
+                value={s.tariffs.pierceEach}
+                onChange={(e) => updTariffs({ pierceEach: num(e.target.value) })}
+              />
+              <b>₽/шт</b>
+            </div>
+          </div>
+          <div className="field-demo">
+            <label>Лист по умолчанию — ширина</label>
+            <div className="text-field">
+              <input
+                type="number"
+                value={s.sheet.w}
+                onChange={(e) => upd({ sheet: { ...s.sheet, w: num(e.target.value) } })}
+              />
+              <b>мм</b>
+            </div>
+          </div>
+          <div className="field-demo">
+            <label>Лист по умолчанию — высота</label>
+            <div className="text-field">
+              <input
+                type="number"
+                value={s.sheet.h}
+                onChange={(e) => upd({ sheet: { ...s.sheet, h: num(e.target.value) } })}
+              />
+              <b>мм</b>
+            </div>
+          </div>
+          <div className="field-demo">
+            <label>Межконтурный рез (kerf)</label>
+            <div className="text-field">
+              <input
+                type="number"
+                value={s.sheet.kerf}
+                onChange={(e) => upd({ sheet: { ...s.sheet, kerf: num(e.target.value) } })}
+              />
+              <b>мм</b>
+            </div>
+          </div>
         </div>
 
         <NumberTable
@@ -325,6 +410,65 @@ export default function Settings() {
         <button className="button secondary small" onClick={addMaterial}>
           <Icon name="plus" size={14} /> Добавить материал
         </button>
+      </div>
+
+      <div className="component-board">
+        <span className="board-label">ЦЕНА МЕТАЛЛА ПО ТОЛЩИНЕ</span>
+        <div className="field-demo">
+          <label>Материал</label>
+          <div className="select-field">
+            <select value={tierMatId || s.materials[0]?.id || ""} onChange={(e) => setTierMatId(e.target.value)}>
+              {s.materials.map((m) => (
+                <option key={m.id} value={m.id}>{m.name}</option>
+              ))}
+            </select>
+            <Icon name="chevron" size={16} />
+          </div>
+        </div>
+        {tierMaterial && (
+          <>
+            <table className="smeta-table coeff-table">
+              <thead>
+                <tr>
+                  <th>Толщина до, мм</th>
+                  <th>Цена, ₽/т</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {tiers.map((t, i) => (
+                  <tr key={i}>
+                    <td>
+                      <input
+                        type="number"
+                        disabled={t.maxMm === Infinity}
+                        value={t.maxMm === Infinity ? "" : t.maxMm}
+                        placeholder="выше"
+                        onChange={(e) => updTier(i, { maxMm: num(e.target.value) })}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="number"
+                        value={t.pricePerTon}
+                        onChange={(e) => updTier(i, { pricePerTon: num(e.target.value) })}
+                      />
+                    </td>
+                    <td>
+                      <button className="button ghost small" onClick={() => removeTier(i)} disabled={tiers.length <= 1}>
+                        <Icon name="close" size={14} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <button className="button secondary small" onClick={addTier}>
+              <Icon name="plus" size={14} /> Добавить диапазон
+            </button>
+            <small>Если таблица пуста, используется базовая цена материала. «Толщина до» последней строки — всегда «выше».</small>
+          </>
+        )}
       </div>
 
       <div className="component-board save-bar">

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Material, Tariffs } from "./types";
-import { defaultTariffs, defaultMaterials } from "./defaults";
+import { defaultTariffs, defaultMaterials, defaultSheet } from "./defaults";
 
 /** Хранилище — JSON-файл в userData (без нативных модулей, проще сборка .exe) */
 export type Db = string;
@@ -11,6 +11,8 @@ export interface Settings {
   model: string;
   tariffs: Tariffs;
   materials: Material[];
+  /** стандартный лист по умолчанию */
+  sheet: { w: number; h: number; kerf: number };
 }
 
 export interface Calculation {
@@ -46,14 +48,15 @@ export function createSchema(db: Db): void {
 }
 
 export function getSettings(db: Db): Settings {
-  return (
+  const s =
     load(db).settings ?? {
       apiKey: "",
       model: "subq-savant-1.4-free",
       tariffs: defaultTariffs(),
       materials: defaultMaterials(),
-    }
-  );
+      sheet: defaultSheet(),
+    };
+  return { ...s, sheet: s.sheet ?? defaultSheet() };
 }
 
 export function saveSettings(db: Db, s: Settings): void {

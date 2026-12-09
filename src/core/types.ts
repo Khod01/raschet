@@ -5,8 +5,10 @@ export interface Material {
   name: string;
   /** кг/м³ */
   density: number;
-  /** ₽ за тонну */
+  /** ₽ за тонну — базовая цена (если priceTiers не заданы) */
   pricePerTon: number;
+  /** цена за тонну по диапазонам толщины; если не заданы — pricePerTon */
+  priceTiers?: PriceTier[];
   noZinc: boolean;
 }
 
@@ -20,6 +22,11 @@ export interface LegCoeff {
   k: number;
 }
 
+export interface PriceTier {
+  maxMm: number;
+  pricePerTon: number;
+}
+
 export interface Tariffs {
   wasteRate: number;
   cutPerMeter: number;
@@ -27,6 +34,8 @@ export interface Tariffs {
   weldPerMeter: number;
   zincPerTon: number;
   markupPct: number;
+  /** ₽ за один прокол (врезку) лазера */
+  pierceEach: number;
   cutThicknessK: RangeCoeff[];
   weldLegK: LegCoeff[];
 }
@@ -47,6 +56,14 @@ export interface SmetaInput {
   material: Material | null;
   qty: number;
   operations: OperationKey[];
+  /** металл заказчика (давальческое) — строка металла исключается */
+  customerMetal: boolean;
+  /** число проколов (врезок) лазера */
+  piercings: number;
+  /** штук деталей в листе; 0 = раскладка не задана */
+  partsPerSheet: number;
+  /** размер листа в мм */
+  sheet: { w: number; h: number } | null;
 }
 
 export interface SmetaRow {
@@ -55,11 +72,19 @@ export interface SmetaRow {
   amount: number;
 }
 
+export interface MetalInfo {
+  sheets: number;
+  partsPerSheet: number;
+  sheetWeightKg: number;
+  sheetCost: number;
+}
+
 export interface SmetaResult {
   rows: SmetaRow[];
   total: number;
   unitTotal: number;
   weightKg: number;
+  metalInfo: MetalInfo | null;
 }
 
 export interface DxfGeometry {
@@ -68,6 +93,8 @@ export interface DxfGeometry {
   areaM2: number;
   holesAreaM2: number;
   boundsMm: { w: number; h: number };
+  /** число замкнутых контуров = проколов (врезок) лазера */
+  contours: number;
   preview: {
     segs: number[][];
     circles: [number, number, number][];

@@ -294,6 +294,7 @@ export function analyzeDxf(text: string): DxfGeometry {
     areaM2: round9(outerArea / 1e6),
     holesAreaM2: round9(holesArea / 1e6),
     boundsMm: { w: round1(w), h: round1(h) },
+    contours: loops.length + circles.length,
     preview: {
       segs: previewSegs,
       circles: circles.map((c) => [c.cx, c.cy, c.r]),

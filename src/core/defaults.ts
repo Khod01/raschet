@@ -9,6 +9,7 @@ export function defaultTariffs(): Tariffs {
     weldPerMeter: 800,
     zincPerTon: 36000,
     markupPct: 0,
+    pierceEach: 10,
     cutThicknessK: [
       { maxMm: 2, k: 0.8 },
       { maxMm: 6, k: 1.0 },
@@ -26,9 +27,26 @@ export function defaultTariffs(): Tariffs {
 
 export function defaultMaterials(): Material[] {
   return [
-    { id: "st3", name: "Ст3 (чёрная)", density: 7850, pricePerTon: 75000, noZinc: false },
+    {
+      id: "st3",
+      name: "Ст3 (чёрная)",
+      density: 7850,
+      pricePerTon: 75000,
+      priceTiers: [
+        { maxMm: 2, pricePerTon: 80000 },
+        { maxMm: 4, pricePerTon: 75000 },
+        { maxMm: 8, pricePerTon: 72000 },
+        { maxMm: Infinity, pricePerTon: 70000 },
+      ],
+      noZinc: false,
+    },
     { id: "09g2s", name: "09Г2С (низколегированная)", density: 7850, pricePerTon: 82000, noZinc: false },
     { id: "inox", name: "Нержавейка AISI 304", density: 7900, pricePerTon: 260000, noZinc: true },
     { id: "alu", name: "Алюминий АМг", density: 2700, pricePerTon: 320000, noZinc: true },
   ];
+}
+
+/** Стандартный лист по умолчанию, мм */
+export function defaultSheet() {
+  return { w: 1250, h: 2500, kerf: 3 };
 }

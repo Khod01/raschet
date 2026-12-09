@@ -1,8 +1,20 @@
 import { describe, it, expect } from "vitest";
 import { computeSmeta, validateInput } from "../src/core/calc";
-import type { Material, OperationKey, Tariffs } from "../src/core/types";
+import type { Material, OperationKey, SmetaInput, Tariffs } from "../src/core/types";
 
-const steel: Material = { id: "st3", name: "Ст3", density: 7850, pricePerTon: 75000, noZinc: false };
+const steel: Material = {
+  id: "st3",
+  name: "Ст3",
+  density: 7850,
+  pricePerTon: 75000,
+  noZinc: false,
+  priceTiers: [
+    { maxMm: 2, pricePerTon: 80000 },
+    { maxMm: 4, pricePerTon: 75000 },
+    { maxMm: 8, pricePerTon: 72000 },
+    { maxMm: Infinity, pricePerTon: 70000 },
+  ],
+};
 const inox: Material = { id: "inox", name: "Нержавейка", density: 7900, pricePerTon: 260000, noZinc: true };
 
 const baseTariffs: Tariffs = {
@@ -12,6 +24,7 @@ const baseTariffs: Tariffs = {
   weldPerMeter: 800,
   zincPerTon: 36000,
   markupPct: 0,
+  pierceEach: 10,
   cutThicknessK: [
     { maxMm: 2, k: 0.8 },
     { maxMm: 6, k: 1.0 },
@@ -26,7 +39,7 @@ const baseTariffs: Tariffs = {
   ],
 };
 
-const baseInput = {
+const baseInput: SmetaInput = {
   areaM2: 0.5,
   holesAreaM2: 0.01,
   cutLengthM: 2,
@@ -37,6 +50,10 @@ const baseInput = {
   material: steel,
   qty: 1,
   operations: ["cut", "bend", "weld", "zinc"] as unknown as OperationKey[],
+  customerMetal: false,
+  piercings: 0,
+  partsPerSheet: 0,
+  sheet: null,
 };
 
 describe("computeSmeta", () => {
@@ -91,8 +108,59 @@ describe("computeSmeta", () => {
   });
 });
 
-describe("validateInput", () => {
-  it("толщина 0 — ошибка", () => {
+describe("новые функции", () => {
+  it("давальческое сырьё — строка «Металл» исключена", () => {
+    const r = computeSmeta({ ...baseInput, customerMetal: true }, baseTariffs, 0);
+    expect(r.rows.map((x) => x.key)).not.toContain("metal");
+    expect(r.total).toBeCloseTo(70 + 80 + 320 + 415.42, 1);
+  });
+
+  it("врезки: 6 проколов × 10 ₽ добавляются в строку резки", () => {
+    const r = computeSmeta({ ...baseInput, piercings: 6 }, baseTariffs, 0);
+    expect(r.rows.find((x) => x.key === "cut")!.amount).toBeCloseTo(70 + 60, 2);
+  });
+
+  it("цена металла берётся из таблицы толщин: 10 мм → 70 000 ₽/т", () => {
+    const r = computeSmeta({ ...baseInput, thicknessMm: 10 }, baseTariffs, 0);
+    // вес при 10 мм: 0.49 × 0.010 × 7850 = 38.465 кг → ×70 ₽/кг × 1.15
+    expect(r.rows.find((x) => x.key === "metal")!.amount).toBeCloseTo(3096.43, 1);
+  });
+
+  it("раскладка на лист: металл по листам, отход не применён", () => {
+    // лист 1250×2500×3 = 73.59375 кг → 5519.53 ₽/лист; 9 деталей по 4 шт/лист = 3 листа
+    const r = computeSmeta(
+      { ...baseInput, qty: 9, partsPerSheet: 4, sheet: { w: 1250, h: 2500 } },
+      baseTariffs,
+      0,
+    );
+    const metal = r.rows.find((x) => x.key === "metal")!.amount;
+    expect(metal).toBeCloseTo((3 * 5519.53125) / 9, 2);
+    expect(r.metalInfo).toEqual({
+      sheets: 3,
+      partsPerSheet: 4,
+      sheetWeightKg: 73.59,
+      sheetCost: 5519.53,
+    });
+  });
+
+  it("тираж 4 шт при 4 шт/лист — ровно 1 лист", () => {
+    const r = computeSmeta(
+      { ...baseInput, qty: 4, partsPerSheet: 4, sheet: { w: 1250, h: 2500 } },
+      baseTariffs,
+      0,
+    );
+    expect(r.metalInfo!.sheets).toBe(1);
+    expect(r.rows.find((x) => x.key === "metal")!.amount).toBeCloseTo(5519.53125 / 4, 2);
+  });
+
+  it("без листа — старая формула с отходом", () => {
+    const r = computeSmeta({ ...baseInput, partsPerSheet: 0, sheet: null }, baseTariffs, 0);
+    expect(r.rows.find((x) => x.key === "metal")!.amount).toBeCloseTo(995.28, 1);
+    expect(r.metalInfo).toBeNull();
+  });
+});
+
+describe("validateInput", () => {  it("толщина 0 — ошибка", () => {
     expect(validateInput({ ...baseInput, thicknessMm: 0 })).toContain("Укажите толщину листа больше 0");
   });
   it("нет материала — ошибка", () => {

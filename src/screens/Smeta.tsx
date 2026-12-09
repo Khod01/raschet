@@ -36,6 +36,10 @@ export default function Smeta({
       material: draft.material,
       qty: draft.qty,
       operations: draft.operations,
+      customerMetal: draft.customerMetal ?? false,
+      piercings: draft.geometry.contours ?? 0,
+      partsPerSheet: draft.partsPerSheet ?? 0,
+      sheet: draft.sheet ?? null,
     }),
     [draft],
   );
@@ -140,6 +144,13 @@ export default function Smeta({
               ))}
             </tbody>
           </table>
+          {draft.customerMetal && <small>Металл заказчика (давальческое сырьё) — в смету не включён</small>}
+          {result.metalInfo && (
+            <small>
+              Металл: {result.metalInfo.sheets} лист(а) × {fmt(result.metalInfo.sheetCost)} ₽
+              (в листе {result.metalInfo.partsPerSheet} шт, лист {fmt(result.metalInfo.sheetWeightKg)} кг) — отход не начисляется
+            </small>
+          )}
           <div className="field-demo markup-field">
             <label>Наценка</label>
             <div className="text-field">

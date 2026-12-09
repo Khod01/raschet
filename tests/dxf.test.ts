@@ -12,6 +12,7 @@ describe("analyzeDxf", () => {
     expect(g.holesAreaM2).toBeCloseTo(0, 6);
     expect(g.holes).toEqual([]);
     expect(g.boundsMm).toEqual({ w: 100, h: 50 });
+    expect(g.contours).toBe(1);
     // предпросмотр: 4 отрезка внешнего контура
     expect(g.preview.segs).toHaveLength(4);
   });
@@ -23,6 +24,8 @@ describe("analyzeDxf", () => {
     expect(g.holesAreaM2).toBeCloseTo(2 * Math.PI * 0.005 ** 2, 7);
     expect(g.holes).toEqual([{ d: 10, n: 2 }]);
     expect(g.areaM2).toBeCloseTo(0.005, 5);
+    // проколов 3: внешний контур + 2 отверстия
+    expect(g.contours).toBe(3);
   });
 
   it("пустой DXF — нули, без исключения", () => {

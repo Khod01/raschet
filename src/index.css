@@ -1278,4 +1278,9 @@ footer > span {
 .save-bar { display: flex; align-items: center; gap: 12px; }
 .history-search { max-width: 360px; margin-bottom: 16px; }
 .field-demo.wide { grid-column: 1 / -1; }
-.card-actions { display: flex; gap: 8px; }
+/* ===== Расчёт: новые блоки ===== */
+.control-line { display: flex; align-items: flex-start; gap: 12px; margin: 12px 0; cursor: pointer; }
+.control-line .checkbox { margin-top: 2px; flex-shrink: 0; }
+.sheet-fields { margin: 8px 0; }
+.sheet-info { display: block; margin: 4px 0 12px; color: #69746E; }
+.sheet-info b { color: #17231E; }

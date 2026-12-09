@@ -13,6 +13,9 @@ export interface Draft {
   thicknessMm: number;
   qty: number;
   operations: OperationKey[];
+  customerMetal: boolean;
+  partsPerSheet: number;
+  sheet: { w: number; h: number } | null;
   settings: Settings;
 }
 
@@ -107,11 +110,19 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
   const [aiError, setAiError] = useState<string | null>(null);
   const [manualBends, setManualBends] = useState("0");
   const [manualWelds, setManualWelds] = useState("");
+  const [customerMetal, setCustomerMetal] = useState(false);
+  const [sheetW, setSheetW] = useState("1250");
+  const [sheetH, setSheetH] = useState("2500");
+  const [sheetOn, setSheetOn] = useState(false);
 
   useEffect(() => {
     window.api.settings.get().then((s) => {
       setSettings(s);
       if (s.materials[0]) setMaterialId(s.materials[0].id);
+      if (s.sheet) {
+        setSheetW(String(s.sheet.w));
+        setSheetH(String(s.sheet.h));
+      }
     });
   }, []);
 
@@ -174,6 +185,25 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
   const canCompute =
     geometry && material && Number(thickness) > 0 && Number(qty) >= 1 && dxf;
 
+  /** сеточная раскладка габарита детали на лист (оба поворота, лучший вариант) */
+  const partsPerSheet = useMemo(() => {
+    if (!geometry || !sheetOn) return 0;
+    const W = Number(sheetW);
+    const H = Number(sheetH);
+    if (!(W > 0 && H > 0)) return 0;
+    const kerf = settings?.sheet.kerf ?? 3;
+    const { w: bw, h: bh } = geometry.boundsMm;
+    const grid = (pw: number, ph: number) =>
+      Math.max(0, Math.floor((W + kerf) / (pw + kerf))) *
+      Math.max(0, Math.floor((H + kerf) / (ph + kerf)));
+    return Math.max(grid(bw, bh), grid(bh, bw));
+  }, [geometry, sheetOn, sheetW, sheetH, settings]);
+
+  const sheetWeightKg = useMemo(() => {
+    if (!partsPerSheet || !material || !(Number(thickness) > 0)) return 0;
+    return (Number(sheetW) / 1000) * (Number(sheetH) / 1000) * Number(thickness) * material.density;
+  }, [partsPerSheet, material, thickness, sheetW, sheetH]);
+
   const compute = () => {
     if (!canCompute || !geometry || !material || !settings) return;
     onComputed({
@@ -191,6 +221,9 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
       operations: (Object.entries(ops) as [OperationKey, boolean][])
         .filter(([, v]) => v)
         .map(([k]) => k),
+      customerMetal,
+      partsPerSheet,
+      sheet: partsPerSheet > 0 ? { w: Number(sheetW), h: Number(sheetH) } : null,
       settings,
     });
   };
@@ -236,6 +269,7 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
               <div><span>Врезки / пазы</span><b>{geometry.cutouts.length ? `${geometry.cutouts.length} шт (${fmt(geometry.cutouts.reduce((s, c) => s + c.areaM2, 0) * 10000)} см²)` : "нет"}</b></div>
               <div><span>Габарит</span><b>{fmt(geometry.boundsMm.w)} × {fmt(geometry.boundsMm.h)} мм</b></div>
               <div><span>Площадь</span><b>{fmt(geometry.areaM2 * 10000)} см²</b></div>
+              <div><span>Проколы (врезки)</span><b>{geometry.contours}</b></div>
             </div>
           </div>
         </div>
@@ -300,6 +334,48 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
               <div className="text-field"><input type="number" min="1" step="1" value={qty} onChange={(e) => setQty(e.target.value)} onBlur={() => setQty(String(Math.max(1, Math.round(Number(qty) || 1))))} /><b>шт</b></div>
             </div>
           </div>
+
+          <div className="control-line" onClick={() => setCustomerMetal(!customerMetal)}>
+            <button className={`checkbox ${customerMetal ? "checked" : ""}`}>
+              {customerMetal && <Icon name="check" size={13} />}
+            </button>
+            <span>
+              <b>Металл заказчика (давальческое сырьё)</b>
+              <small>Строка «Металл» исключается из сметы — считаем только работы</small>
+            </span>
+          </div>
+
+          <div className="control-line" onClick={() => setSheetOn(!sheetOn)}>
+            <button className={`checkbox ${sheetOn ? "checked" : ""}`}>
+              {sheetOn && <Icon name="check" size={13} />}
+            </button>
+            <span>
+              <b>Раскладка на лист</b>
+              <small>Металл считается по целым листам, без процента отхода</small>
+            </span>
+          </div>
+
+          {sheetOn && (
+            <div className="form-board params-grid sheet-fields">
+              <div className="field-demo">
+                <label>Лист — ширина</label>
+                <div className="text-field"><input type="number" min="0" value={sheetW} onChange={(e) => setSheetW(e.target.value)} onBlur={() => window.api.settings.get().then((s) => s && window.api.settings.set({ ...s, sheet: { ...s.sheet, w: Number(sheetW) || 1250, h: Number(sheetH) || 2500 } }))} /><b>мм</b></div>
+              </div>
+              <div className="field-demo">
+                <label>Лист — высота</label>
+                <div className="text-field"><input type="number" min="0" value={sheetH} onChange={(e) => setSheetH(e.target.value)} /><b>мм</b></div>
+              </div>
+            </div>
+          )}
+
+          {sheetOn && partsPerSheet > 0 && (
+            <small className="sheet-info">
+              Лист {sheetW}×{sheetH} мм: влезает <b>{partsPerSheet} шт</b>
+              {sheetWeightKg > 0 && <> · вес листа {fmt(sheetWeightKg)} кг
+                {material && <> = {fmt((sheetWeightKg / 1000) * (material.priceTiers?.find((t) => Number(thickness) <= t.maxMm)?.pricePerTon ?? material.pricePerTon))} ₽</>}
+              </>}
+            </small>
+          )}
 
           <span className="board-label">ОПЕРАЦИИ</span>
           <div className="radio-cards ops-cards">
