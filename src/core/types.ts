@@ -32,19 +32,37 @@ export interface PriceTier {
   pricePerTon: number;
 }
 
+export interface CutPriceTier {
+  /** толщина листа до, мм */
+  maxMm: number;
+  /** цена резки ₽/м */
+  pricePerMeter: number;
+}
+
+export interface WeldPriceTier {
+  /** катет шва до, мм */
+  legMm: number;
+  /** цена сварки ₽/м */
+  pricePerMeter: number;
+}
+
 export interface Tariffs {
   wasteRate: number;
-  cutPerMeter: number;
   bendEach: number;
-  weldPerMeter: number;
   zincPerTon: number;
   markupPct: number;
   /** ₽ за один прокол (врезку) лазера */
   pierceEach: number;
   /** зазор между деталями на листе по толщине металла */
   gapByThickness: GapCoeff[];
-  cutThicknessK: RangeCoeff[];
-  weldLegK: LegCoeff[];
+  /** цена резки ₽/м по толщине (если таблица пуста — cutPerMeter) */
+  cutPriceTiers: CutPriceTier[];
+  /** базовая цена резки ₽/м (fallback) */
+  cutPerMeter: number;
+  /** цена сварки ₽/м по катету шва (если таблица пуста — weldPerMeter) */
+  weldPriceTiers: WeldPriceTier[];
+  /** базовая цена сварки ₽/м (fallback) */
+  weldPerMeter: number;
 }
 
 export interface Weld {

@@ -30,6 +30,22 @@ export function materialPrice(material: Material, thicknessMm: number): number {
   return material.pricePerTon;
 }
 
+/** Цена резки ₽/м по толщине листа */
+export function cutPrice(tariffs: Tariffs, thicknessMm: number): number {
+  for (const t of tariffs.cutPriceTiers ?? []) {
+    if (thicknessMm <= t.maxMm) return t.pricePerMeter;
+  }
+  return tariffs.cutPerMeter;
+}
+
+/** Цена сварки ₽/м по катету шва */
+export function weldPrice(tariffs: Tariffs, legMm: number): number {
+  for (const t of tariffs.weldPriceTiers ?? []) {
+    if (legMm <= t.legMm) return t.pricePerMeter;
+  }
+  return tariffs.weldPerMeter;
+}
+
 /** Вес детали, кг: ручной ввод, либо (площадь − отверстия) × толщина × плотность */
 export function partWeightKg(input: SmetaInput): number {
   if (input.manualWeightKg != null && input.manualWeightKg > 0) return input.manualWeightKg;
@@ -39,17 +55,11 @@ export function partWeightKg(input: SmetaInput): number {
 }
 
 function thicknessK(tariffs: Tariffs, thicknessMm: number): number {
-  for (const r of tariffs.cutThicknessK) {
-    if (thicknessMm <= r.maxMm) return r.k;
-  }
-  return 1;
+  return cutPrice(tariffs, thicknessMm);
 }
 
 function legK(tariffs: Tariffs, legMm: number): number {
-  for (const r of tariffs.weldLegK) {
-    if (legMm <= r.legMm) return r.k;
-  }
-  return 1;
+  return weldPrice(tariffs, legMm);
 }
 
 const labels: Record<OperationKey | "metal", string> = {
@@ -103,8 +113,7 @@ export function computeSmeta(input: SmetaInput, tariffs: Tariffs, markupPct: num
       key: "cut",
       label: labels.cut,
       amount: round2(
-        input.cutLengthM * tariffs.cutPerMeter * thicknessK(tariffs, input.thicknessMm) +
-          pierceCost,
+        input.cutLengthM * thicknessK(tariffs, input.thicknessMm) + pierceCost,
       ),
     });
   }
@@ -113,7 +122,7 @@ export function computeSmeta(input: SmetaInput, tariffs: Tariffs, markupPct: num
   }
   if (ops.has("weld")) {
     const weldSum = input.welds.reduce(
-      (sum, w) => sum + w.lengthM * tariffs.weldPerMeter * legK(tariffs, w.legMm),
+      (sum, w) => sum + w.lengthM * legK(tariffs, w.legMm),
       0,
     );
     rows.push({ key: "weld", label: labels.weld, amount: round2(weldSum) });

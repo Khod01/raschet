@@ -19,7 +19,6 @@ const inox: Material = { id: "inox", name: "Нержавейка", density: 7900
 
 const baseTariffs: Tariffs = {
   wasteRate: 0.15,
-  cutPerMeter: 35,
   bendEach: 40,
   weldPerMeter: 800,
   zincPerTon: 36000,
@@ -31,17 +30,18 @@ const baseTariffs: Tariffs = {
     { maxMm: 12, gapMm: 6 },
     { maxMm: Infinity, gapMm: 8 },
   ],
-  cutThicknessK: [
-    { maxMm: 2, k: 0.8 },
-    { maxMm: 6, k: 1.0 },
-    { maxMm: 12, k: 1.4 },
-    { maxMm: Infinity, k: 2.0 },
+  cutPerMeter: 35,
+  cutPriceTiers: [
+    { maxMm: 2, pricePerMeter: 28 },
+    { maxMm: 6, pricePerMeter: 35 },
+    { maxMm: 12, pricePerMeter: 49 },
+    { maxMm: Infinity, pricePerMeter: 70 },
   ],
-  weldLegK: [
-    { legMm: 3, k: 0.8 },
-    { legMm: 4, k: 1.0 },
-    { legMm: 5, k: 1.3 },
-    { legMm: Infinity, k: 1.7 },
+  weldPriceTiers: [
+    { legMm: 3, pricePerMeter: 640 },
+    { legMm: 4, pricePerMeter: 800 },
+    { legMm: 5, pricePerMeter: 1040 },
+    { legMm: Infinity, pricePerMeter: 1360 },
   ],
 };
 
@@ -135,7 +135,21 @@ describe("новые функции", () => {
     expect(r.rows.find((x) => x.key === "cut")!.amount).toBeCloseTo(70 + 60, 2);
   });
 
-  it("цена металла берётся из таблицы толщин: 10 мм → 70 000 ₽/т", () => {
+  it("цена резки по толщине: 15 мм → 70 ₽/м", () => {
+    const r = computeSmeta({ ...baseInput, thicknessMm: 15 }, baseTariffs, 0);
+    expect(r.rows.find((x) => x.key === "cut")!.amount).toBeCloseTo(2 * 70, 2);
+  });
+
+  it("цена сварки по катету: катет 5 → 1040 ₽/м", () => {
+    const r = computeSmeta(
+      { ...baseInput, welds: [{ lengthM: 0.4, legMm: 5 }] },
+      baseTariffs,
+      0,
+    );
+    expect(r.rows.find((x) => x.key === "weld")!.amount).toBeCloseTo(0.4 * 1040, 2);
+  });
+
+  it("цена металла берётся из таблицы толщин: 10 мм → 70 000 ₽/т (диапазон «выше 8»)", () => {
     const r = computeSmeta({ ...baseInput, thicknessMm: 10 }, baseTariffs, 0);
     // вес при 10 мм: 0.49 × 0.010 × 7850 = 38.465 кг → ×70 ₽/кг × 1.15
     expect(r.rows.find((x) => x.key === "metal")!.amount).toBeCloseTo(3096.43, 1);

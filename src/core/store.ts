@@ -69,17 +69,53 @@ export function getSettings(db: Db, opts?: { maskKey?: boolean }): Settings {
     // модель зафиксирована: выбор пользователю недоступен
     model: DEFAULT_MODEL,
     sheet: s.sheet ?? defaultSheet(),
-    tariffs: {
-      ...d,
-      ...s.tariffs,
-      pierceEach: s.tariffs?.pierceEach ?? d.pierceEach,
-      gapByThickness: s.tariffs?.gapByThickness?.length ? s.tariffs.gapByThickness : d.gapByThickness,
-    },
+    tariffs: migrateTariffs(s.tariffs, d),
   };
   full.apiKey = decryptSecret(full.apiKey);
   if (opts?.maskKey && full.apiKey) full.apiKey = KEY_MASK;
   return full;
 }
+
+/** Старые коэффициенты (резка ×k, сварка ×k) → прямые цены ₽/м; Infinity в JSON стал null → возвращаем */
+function migrateTariffs(stored: Partial<Tariffs> | undefined, d: Tariffs): Tariffs {
+  const old = (stored ?? {}) as Partial<Tariffs> & {
+    cutThicknessK?: { maxMm: number; k: number }[];
+    weldLegK?: { legMm: number; k: number }[];
+  };
+  let cutTiers = stored?.cutPriceTiers?.length ? stored.cutPriceTiers : [];
+  let weldTiers = stored?.weldPriceTiers?.length ? stored.weldPriceTiers : [];
+  if (!cutTiers.length && old.cutThicknessK?.length) {
+    cutTiers = old.cutThicknessK.map((r) => ({
+      maxMm: r.maxMm,
+      pricePerMeter: roundM(r.k * (stored?.cutPerMeter ?? d.cutPerMeter)),
+    }));
+  }
+  if (!weldTiers.length && old.weldLegK?.length) {
+    weldTiers = old.weldLegK.map((r) => ({
+      legMm: r.legMm,
+      pricePerMeter: roundM(r.k * (stored?.weldPerMeter ?? d.weldPerMeter)),
+    }));
+  }
+  const fixLast = <T extends { maxMm?: number; legMm?: number }>(arr: T[], key: "maxMm" | "legMm"): T[] =>
+    arr.map((r, i) => {
+      const v = r[key] as number | null | undefined;
+      const bad = i === arr.length - 1 && (v == null || !Number.isFinite(v) || v <= 0);
+      return bad ? { ...r, [key]: Infinity } : r;
+    });
+  return {
+    ...d,
+    ...stored,
+    pierceEach: stored?.pierceEach ?? d.pierceEach,
+    gapByThickness: fixLast(
+      stored?.gapByThickness?.length ? stored.gapByThickness : d.gapByThickness,
+      "maxMm",
+    ),
+    cutPriceTiers: fixLast(cutTiers, "maxMm"),
+    weldPriceTiers: fixLast(weldTiers, "legMm"),
+  };
+}
+
+const roundM = (x: number) => Math.round(x * 100) / 100;
 
 export function saveSettings(db: Db, s: Settings): void {
   const stored: Settings =

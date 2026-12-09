@@ -13,7 +13,7 @@ function NumberTable({
   onChange,
 }: {
   title: string;
-  rows: { maxMm?: number; legMm?: number; k?: number; gapMm?: number }[];
+  rows: { maxMm?: number; legMm?: number; k?: number; gapMm?: number; pricePerMeter?: number }[];
   columns: [string, string];
   onChange: (i: number, field: "k", value: number) => void;
 }) {
@@ -35,7 +35,7 @@ function NumberTable({
                 <input
                   type="number"
                   step="0.1"
-                  value={r.k ?? r.gapMm ?? 0}
+                  value={r.k ?? r.gapMm ?? r.pricePerMeter ?? 0}
                   onChange={(e) => onChange(i, "k", num(e.target.value))}
                 />
               </td>
@@ -141,16 +141,12 @@ export default function Settings() {
     setTiers(next);
   };
 
+  // Новый диапазон вставляется перед строкой «выше» с пустым порогом — пользователь вводит толщину
   const addTier = () => {
     if (!s || !tierMaterial) return;
-    const last = tiers[tiers.length - 1];
-    const base = { maxMm: Infinity, pricePerTon: last?.pricePerTon ?? tierMaterial.pricePerTon };
-    const next = [
-      ...(tiers.length ? tiers.slice(0, -1) : []),
-      { maxMm: last?.maxMm === Infinity ? Infinity : (tiers.length ? Infinity : 2), pricePerTon: base.pricePerTon },
-      { maxMm: Infinity, pricePerTon: base.pricePerTon },
-    ];
-    setTiers(next.length ? next : [{ maxMm: Infinity, pricePerTon: tierMaterial.pricePerTon }]);
+    const price = tiers[tiers.length - 1]?.pricePerTon ?? tierMaterial.pricePerTon;
+    const middle = tiers.length ? tiers.slice(0, -1) : [];
+    setTiers([...middle, { maxMm: 0, pricePerTon: price }, { maxMm: Infinity, pricePerTon: price }]);
   };
 
   const removeTier = (i: number) => {
@@ -227,17 +223,6 @@ export default function Settings() {
             </div>
           </div>
           <div className="field-demo">
-            <label>Лазерная резка</label>
-            <div className="text-field">
-              <input
-                type="number"
-                value={s.tariffs.cutPerMeter}
-                onChange={(e) => updTariffs({ cutPerMeter: num(e.target.value) })}
-              />
-              <b>₽/м</b>
-            </div>
-          </div>
-          <div className="field-demo">
             <label>Гибка</label>
             <div className="text-field">
               <input
@@ -246,17 +231,6 @@ export default function Settings() {
                 onChange={(e) => updTariffs({ bendEach: num(e.target.value) })}
               />
               <b>₽/гиб</b>
-            </div>
-          </div>
-          <div className="field-demo">
-            <label>Сварка</label>
-            <div className="text-field">
-              <input
-                type="number"
-                value={s.tariffs.weldPerMeter}
-                onChange={(e) => updTariffs({ weldPerMeter: num(e.target.value) })}
-              />
-              <b>₽/м</b>
             </div>
           </div>
           <div className="field-demo">
@@ -317,25 +291,25 @@ export default function Settings() {
         </div>
 
         <NumberTable
-          title="Коэффициент резки по толщине листа"
-          columns={["Толщина до, мм", "Коэффициент"]}
-          rows={s.tariffs.cutThicknessK}
+          title="Цена резки по толщине листа (₽/м)"
+          columns={["Толщина до, мм", "Цена резки, ₽/м"]}
+          rows={s.tariffs.cutPriceTiers}
           onChange={(i, _f, v) => {
-            const cutThicknessK = s.tariffs.cutThicknessK.map((r, idx) =>
-              idx === i ? { ...r, k: v } : r,
+            const cutPriceTiers = s.tariffs.cutPriceTiers.map((r, idx) =>
+              idx === i ? { ...r, pricePerMeter: v } : r,
             );
-            updTariffs({ cutThicknessK });
+            updTariffs({ cutPriceTiers });
           }}
         />
         <NumberTable
-          title="Коэффициент сварки по катету шва"
-          columns={["Катет до, мм", "Коэффициент"]}
-          rows={s.tariffs.weldLegK}
+          title="Цена сварки по катету шва (₽/м)"
+          columns={["Катет до, мм", "Цена сварки, ₽/м"]}
+          rows={s.tariffs.weldPriceTiers}
           onChange={(i, _f, v) => {
-            const weldLegK = s.tariffs.weldLegK.map((r, idx) =>
-              idx === i ? { ...r, k: v } : r,
+            const weldPriceTiers = s.tariffs.weldPriceTiers.map((r, idx) =>
+              idx === i ? { ...r, pricePerMeter: v } : r,
             );
-            updTariffs({ weldLegK });
+            updTariffs({ weldPriceTiers });
           }}
         />
         <NumberTable

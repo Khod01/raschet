@@ -46,6 +46,39 @@ describe("settings", () => {
     expect(s.tariffs.gapByThickness).toHaveLength(4);
     expect(s.sheet.w).toBe(1000);
   });
+  it("старые коэффициенты конвертируются в прямые цены (резка 35×0.8=28 ₽/м)", () => {
+    saveSettings(db, {
+      apiKey: "",
+      model: "gpt-6-luna",
+      tariffs: {
+        wasteRate: 0.15,
+        cutPerMeter: 35,
+        bendEach: 40,
+        weldPerMeter: 800,
+        zincPerTon: 36000,
+        markupPct: 0,
+        cutThicknessK: [
+          { maxMm: 2, k: 0.8 },
+          { maxMm: Infinity, k: 2.0 },
+        ],
+        weldLegK: [
+          { legMm: 3, k: 0.8 },
+          { legMm: Infinity, k: 1.7 },
+        ],
+      } as never,
+      materials: [],
+      sheet: { w: 1250, h: 2500, kerf: 3 },
+    } as never);
+    const s = getSettings(db);
+    expect(s.tariffs.cutPriceTiers).toEqual([
+      { maxMm: 2, pricePerMeter: 28 },
+      { maxMm: Infinity, pricePerMeter: 70 },
+    ]);
+    expect(s.tariffs.weldPriceTiers).toEqual([
+      { legMm: 3, pricePerMeter: 640 },
+      { legMm: Infinity, pricePerMeter: 1360 },
+    ]);
+  });
   it("ключ шифруется в файле и не читается глазами", () => {
     const s = getSettings(db);
     s.apiKey = "oc_sk_secret123456789";

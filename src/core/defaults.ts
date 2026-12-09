@@ -4,9 +4,7 @@ import type { Material, Tariffs } from "./types";
 export function defaultTariffs(): Tariffs {
   return {
     wasteRate: 0.15,
-    cutPerMeter: 35,
     bendEach: 40,
-    weldPerMeter: 800,
     zincPerTon: 36000,
     markupPct: 0,
     pierceEach: 10,
@@ -16,17 +14,19 @@ export function defaultTariffs(): Tariffs {
       { maxMm: 12, gapMm: 6 },
       { maxMm: Infinity, gapMm: 8 },
     ],
-    cutThicknessK: [
-      { maxMm: 2, k: 0.8 },
-      { maxMm: 6, k: 1.0 },
-      { maxMm: 12, k: 1.4 },
-      { maxMm: Infinity, k: 2.0 },
+    cutPerMeter: 35,
+    cutPriceTiers: [
+      { maxMm: 2, pricePerMeter: 28 },
+      { maxMm: 6, pricePerMeter: 35 },
+      { maxMm: 12, pricePerMeter: 49 },
+      { maxMm: Infinity, pricePerMeter: 70 },
     ],
-    weldLegK: [
-      { legMm: 3, k: 0.8 },
-      { legMm: 4, k: 1.0 },
-      { legMm: 5, k: 1.3 },
-      { legMm: Infinity, k: 1.7 },
+    weldPerMeter: 800,
+    weldPriceTiers: [
+      { legMm: 3, pricePerMeter: 640 },
+      { legMm: 4, pricePerMeter: 800 },
+      { legMm: 5, pricePerMeter: 1040 },
+      { legMm: Infinity, pricePerMeter: 1360 },
     ],
   };
 }
