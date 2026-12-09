@@ -27,7 +27,7 @@ function openDb(): Db {
 }
 
 export function registerIpc(): void {
-  ipcMain.handle("settings:get", () => getSettings(openDb()));
+  ipcMain.handle("settings:get", () => getSettings(openDb(), { maskKey: true }));
   ipcMain.handle("settings:set", (_e, s) => {
     saveSettings(openDb(), s);
     return true;
@@ -45,8 +45,8 @@ export function registerIpc(): void {
     deleteCalculation(openDb(), id);
     return true;
   });
-  ipcMain.handle("ai:models", async (_e, rawKey: string) => {
-    const key = String(rawKey ?? "").trim();
+  ipcMain.handle("ai:models", async () => {
+    const key = getSettings(openDb()).apiKey;
     try {
       return { models: await listModels(key), error: null };
     } catch (err) {

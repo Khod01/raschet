@@ -11,10 +11,10 @@ const api = {
     update: (c: unknown) => ipcRenderer.invoke("history:update", c),
     delete: (id: string) => ipcRenderer.invoke("history:delete", id),
   },
-  ai: {
-    models: (key: string) => ipcRenderer.invoke("ai:models", key),
-    analyze: (payload: unknown) => ipcRenderer.invoke("ai:analyze", payload),
-  },
+      ai: {
+        models: () => ipcRenderer.invoke("ai:models"),
+        analyze: (payload: unknown) => ipcRenderer.invoke("ai:analyze", payload),
+      },
   dxf: {
     metrics: (text: string) => ipcRenderer.invoke("dxf:metrics", text),
   },

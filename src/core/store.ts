@@ -2,6 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Material, Tariffs } from "./types";
 import { defaultTariffs, defaultMaterials, defaultSheet } from "./defaults";
+import { encryptSecret, decryptSecret } from "./crypto";
+
+/** Маска ключа, которую видит интерфейс вместо реального ключа */
+export const KEY_MASK = "••••••••";
+
+/** Модель ИИ по умолчанию (дешёвая, доступна в регионе, читает чертежи) */
+export const DEFAULT_MODEL = "gpt-6-luna";
 
 /** Хранилище — JSON-файл в userData (без нативных модулей, проще сборка .exe) */
 export type Db = string;
@@ -47,18 +54,20 @@ export function createSchema(db: Db): void {
   persist(db, load(db));
 }
 
-export function getSettings(db: Db): Settings {
+export function getSettings(db: Db, opts?: { maskKey?: boolean }): Settings {
   const d = defaultTariffs();
   const s =
     load(db).settings ?? {
       apiKey: "",
-      model: "subq-savant-1.4-free",
+      model: DEFAULT_MODEL,
       tariffs: d,
       materials: defaultMaterials(),
       sheet: defaultSheet(),
     };
-  return {
+  const full: Settings = {
     ...s,
+    // модель зафиксирована: выбор пользователю недоступен
+    model: DEFAULT_MODEL,
     sheet: s.sheet ?? defaultSheet(),
     tariffs: {
       ...d,
@@ -67,11 +76,22 @@ export function getSettings(db: Db): Settings {
       gapByThickness: s.tariffs?.gapByThickness?.length ? s.tariffs.gapByThickness : d.gapByThickness,
     },
   };
+  full.apiKey = decryptSecret(full.apiKey);
+  if (opts?.maskKey && full.apiKey) full.apiKey = KEY_MASK;
+  return full;
 }
 
 export function saveSettings(db: Db, s: Settings): void {
+  const stored: Settings =
+    s.apiKey === KEY_MASK
+      ? { ...s, apiKey: getSettings(db).apiKey } // маска — ключ не трогаем
+      : s;
+  const out: Settings = {
+    ...stored,
+    apiKey: stored.apiKey ? encryptSecret(stored.apiKey) : "",
+  };
   const store = load(db);
-  store.settings = s;
+  store.settings = out;
   persist(db, store);
 }
 

@@ -16,7 +16,7 @@ declare global {
         delete: (id: string) => Promise<boolean>;
       };
       ai: {
-        models: (key: string) => Promise<{ models: { id: string; name: string }[]; error: string | null }>;
+        models: () => Promise<{ models: { id: string; name: string }[]; error: string | null }>;
         analyze: (payload: { images: string[] }) => Promise<DrawingData>;
       };
       dxf: {

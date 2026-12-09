@@ -50,10 +50,8 @@ function NumberTable({
 export default function Settings() {
   const [s, setS] = useState<Settings | null>(null);
   const [saved, setSaved] = useState(false);
-  const [models, setModels] = useState<{ id: string; name: string }[]>([]);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
-  const [showKey, setShowKey] = useState(false);
 
   // При загрузке старых настроек без gapByThickness — дополнить дефолтом
   useEffect(() => {
@@ -94,13 +92,8 @@ export default function Settings() {
     if (!s) return;
     setTesting(true);
     try {
-      const r = await window.api.ai.models(s.apiKey);
-      if (r.error) {
-        setTestResult(`Ошибка: ${r.error}`);
-      } else {
-        setModels(r.models);
-        setTestResult(`Доступно моделей: ${r.models.length}`);
-      }
+      const r = await window.api.ai.models();
+      setTestResult(r.error ? `Ошибка: ${r.error}` : "API работает, ключ принят");
     } finally {
       setTesting(false);
     }
@@ -190,39 +183,27 @@ export default function Settings() {
             <label>API-ключ</label>
             <div className="text-field">
               <input
-                type={showKey ? "text" : "password"}
+                type="password"
                 placeholder="oc_sk_…"
                 value={s.apiKey}
                 onChange={(e) => upd({ apiKey: e.target.value.trim() })}
+                autoComplete="off"
               />
-              <button
-                className="button ghost small"
-                onClick={() => setShowKey(!showKey)}
-                aria-label="Показать ключ"
-              >
-                <Icon name={showKey ? "close" : "search"} size={14} />
-              </button>
             </div>
-            <small>Ключ из OpenCode Zen (console.opencode.ai). Пробелы обрезаются автоматически.</small>
+            <small>
+              Ключ хранится зашифрованным и не отображается. Поле с маской = ключ уже сохранён;
+              вставьте новый ключ только при замене. Пробелы обрезаются.
+            </small>
           </div>
-          <div className="field-demo">
+          <div className="field-demo wide">
             <label>Модель</label>
-            <div className="select-field">
-              <select value={s.model} onChange={(e) => upd({ model: e.target.value })}>
-                {(models.length ? models : [{ id: s.model, name: s.model }]).map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-              <Icon name="chevron" size={16} />
-            </div>
-            <small>По умолчанию бесплатная subq-savant-1.4-free</small>
+            <div className="text-field"><input value="gpt-6-luna" disabled /><b></b></div>
+            <small>Модель фиксируется разработчиком — выбрана лучшая по чтению чертежей и цене.</small>
           </div>
         </div>
         <div className="smeta-actions">
-          <button className="button secondary small" disabled={testing || !s.apiKey} onClick={loadModels}>
-            <Icon name="check" size={14} /> Проверить API и загрузить модели
+          <button className="button secondary small" disabled={testing} onClick={loadModels}>
+            <Icon name="check" size={14} /> Проверить API
           </button>
           {testResult && <small>{testResult}</small>}
         </div>

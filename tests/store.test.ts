@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createSchema, getSettings, saveSettings, listHistory, saveCalculation, updateCalculation, deleteCalculation, type Db } from "../src/core/store";
+import { createSchema, getSettings, saveSettings, listHistory, saveCalculation, updateCalculation, deleteCalculation, type Db, KEY_MASK } from "../src/core/store";
 import { defaultTariffs, defaultMaterials } from "../src/core/defaults";
 
 let dir: string;
@@ -20,7 +20,7 @@ describe("settings", () => {
   it("дефолтные настройки при первом запуске", () => {
     const s = getSettings(db);
     expect(s.apiKey).toBe("");
-    expect(s.model).toBe("subq-savant-1.4-free");
+    expect(s.model).toBe("gpt-6-luna");
     expect(s.tariffs).toEqual(defaultTariffs());
     expect(s.materials).toEqual(defaultMaterials());
   });
@@ -45,6 +45,36 @@ describe("settings", () => {
     expect(s.tariffs.pierceEach).toBe(10);
     expect(s.tariffs.gapByThickness).toHaveLength(4);
     expect(s.sheet.w).toBe(1000);
+  });
+  it("ключ шифруется в файле и не читается глазами", () => {
+    const s = getSettings(db);
+    s.apiKey = "oc_sk_secret123456789";
+    saveSettings(db, s);
+    const raw = readFileSync(db, "utf8");
+    expect(raw).not.toContain("oc_sk_secret123456789");
+    expect(getSettings(db).apiKey).toBe("oc_sk_secret123456789");
+  });
+  it("маска: рендерер не получает реальный ключ, а при сохранении маски ключ сохраняется", () => {
+    const s = getSettings(db);
+    s.apiKey = "oc_sk_realkey9876";
+    saveSettings(db, s);
+    const masked = getSettings(db, { maskKey: true });
+    expect(masked.apiKey).toBe(KEY_MASK);
+    // рендерер сохранил настройки с маской — ключ не затёрся
+    saveSettings(db, masked);
+    expect(getSettings(db).apiKey).toBe("oc_sk_realkey9876");
+  });
+  it("устаревшая модель (недоступна в регионе) мигрирует на gpt-6-luna", () => {
+    const s = getSettings(db);
+    s.model = "subq-savant-1.4-free";
+    saveSettings(db, s);
+    expect(getSettings(db).model).toBe("gpt-6-luna");
+  });
+  it("модель зафиксирована: попытка сохранить другую игнорируется", () => {
+    const s = getSettings(db);
+    s.model = "glm-5.3-flash";
+    saveSettings(db, s);
+    expect(getSettings(db).model).toBe("gpt-6-luna");
   });
 });
 
