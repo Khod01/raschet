@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { gapFor, partsOnSheet, validateInput } from "../core/calc";
+import { gapFor, nestOnSheet, validateInput, type NestResult } from "../core/calc";
 import type { DxfGeometry, DrawingData, Material, OperationKey, SmetaInput } from "../core/types";
 import type { Settings } from "../core/store";
 
@@ -117,6 +117,8 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
   const [sheetW, setSheetW] = useState("1250");
   const [sheetH, setSheetH] = useState("2500");
   const [sheetOn, setSheetOn] = useState(false);
+  const [gapStr, setGapStr] = useState("");
+  const [marginStr, setMarginStr] = useState("");
 
   useEffect(() => {
     window.api.settings.get().then((s) => {
@@ -135,6 +137,16 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
       setManualWelds(ai.welds.map((w) => `${Math.round(w.lengthM * 1000)}x${w.legMm}`).join("; "));
     }
   }, [ai]);
+
+  // при включении раскладки — предзаполнить зазор из таблицы толщин, отступ = зазору
+  useEffect(() => {
+    if (sheetOn && settings) {
+      const g = gapFor(settings.tariffs, Number(thickness) || 0);
+      setGapStr(String(g));
+      setMarginStr(String(g));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheetOn]);
 
   const material: Material | null = useMemo(
     () => settings?.materials.find((m) => m.id === materialId) ?? null,
@@ -189,15 +201,16 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
     .filter(([, v]) => v)
     .map(([k]) => k);
 
-  /** сеточная раскладка габарита детали на лист (оба поворота, лучший вариант) */
-  const partsPerSheetCalc = useMemo(() => {
-    if (!geometry || !sheetOn || !settings) return 0;
+  /** визуальная раскладка: коридорный нестинг с отступом края и зазором */
+  const nest: NestResult | null = useMemo(() => {
+    if (!geometry || !sheetOn || !settings) return null;
     const W = Number(sheetW);
     const H = Number(sheetH);
-    if (!(W > 0 && H > 0)) return 0;
-    const gap = gapFor(settings.tariffs, Number(thickness) || 0);
-    return partsOnSheet(W, H, geometry.boundsMm.w, geometry.boundsMm.h, gap);
-  }, [geometry, sheetOn, sheetW, sheetH, settings, thickness]);
+    if (!(W > 0 && H > 0)) return null;
+    return nestOnSheet(W, H, geometry.boundsMm.w, geometry.boundsMm.h, Number(marginStr) || 0, Number(gapStr) || 0);
+  }, [geometry, sheetOn, sheetW, sheetH, settings, marginStr, gapStr]);
+
+  const partsPerSheetCalc = nest?.count ?? 0;
 
   const sheetWeightKg = useMemo(() => {
     if (!partsPerSheetCalc || !material || !(Number(thickness) > 0)) return 0;
@@ -381,17 +394,42 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
                 <label>Лист — высота</label>
                 <div className="text-field"><input type="number" min="0" value={sheetH} onChange={(e) => setSheetH(e.target.value)} /><b>мм</b></div>
               </div>
+              <div className="field-demo">
+                <label>Отступ от края листа</label>
+                <div className="text-field"><input type="number" min="0" value={marginStr} onChange={(e) => setMarginStr(e.target.value)} /><b>мм</b></div>
+              </div>
+              <div className="field-demo">
+                <label>Зазор между деталями</label>
+                <div className="text-field"><input type="number" min="0" value={gapStr} onChange={(e) => setGapStr(e.target.value)} /><b>мм</b></div>
+              </div>
             </div>
           )}
 
-          {geometry && sheetOn && partsPerSheetCalc > 0 && (
-            <small className="sheet-info">
-              Лист {sheetW}×{sheetH} мм: влезает <b>{partsPerSheetCalc} шт</b>
-              {sheetWeightKg > 0 && material && (
-                <> · вес листа {fmt(sheetWeightKg)} кг = {fmt((sheetWeightKg / 1000) * (material.priceTiers?.find((t) => Number(thickness) <= t.maxMm)?.pricePerTon ?? material.pricePerTon))} ₽</>
-              )}
-            </small>
-          )}
+          {geometry && sheetOn && nest && nest.count > 0 && (() => {
+            const W = Number(sheetW);
+            const H = Number(sheetH);
+            const maxSide = Math.max(W, H);
+            const pad = maxSide * 0.04;
+            return (
+              <div className="nest-panel">
+                <svg viewBox={`${-pad} ${-pad} ${W + pad * 2} ${H + pad * 2}`} className="nest-svg">
+                  <rect x={0} y={0} width={W} height={H} fill="#f2f5f2" stroke="#69746E" strokeWidth={maxSide / 300} />
+                  {nest.positions.map((p, i) => (
+                    <rect key={i} x={p.x} y={p.y} width={p.w} height={p.h} fill="rgba(200,241,90,0.10)" stroke="#7ca53a" strokeWidth={maxSide / 500} />
+                  ))}
+                </svg>
+                <div className="metrics nest-metrics">
+                  <div><span>Влезает на лист</span><b>{nest.count} шт</b></div>
+                  {sheetWeightKg > 0 && material && (
+                    <>
+                      <div><span>Вес листа</span><b>{fmt(sheetWeightKg)} кг</b></div>
+                      <div><span>Цена листа</span><b>{fmt((sheetWeightKg / 1000) * (material.priceTiers?.find((t) => Number(thickness) <= t.maxMm)?.pricePerTon ?? material.pricePerTon))} ₽</b></div>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           <span className="board-label">ОПЕРАЦИИ</span>
           <div className="radio-cards ops-cards">

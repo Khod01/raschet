@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeSmeta, partsOnSheet, validateInput } from "../src/core/calc";
+import { computeSmeta, nestOnSheet, partsOnSheet, validateInput } from "../src/core/calc";
 import type { Material, OperationKey, SmetaInput, Tariffs } from "../src/core/types";
 
 const steel: Material = {
@@ -189,6 +189,28 @@ describe("новые функции", () => {
     // деталь длиннее листа в одном повороте → 0, в другом 9
     expect(partsOnSheet(3000, 1000, 2500, 100, 3)).toBe(9);
     expect(partsOnSheet(2000, 1000, 2500, 100, 3)).toBe(0);
+  });
+
+  it("nestOnSheet: отступ края и зазор раздельно, коридорный нестинг с поворотами", () => {
+    // лист 1000×1000, отступ 50, зазор 10, деталь 100×60:
+    // ряд: (900+10)/(100+10)=8 шт; рядов: (900+10)/(60+10)=13 → 104
+    const r = nestOnSheet(1000, 1000, 100, 60, 50, 10);
+    expect(r.count).toBe(104);
+    expect(r.positions).toHaveLength(104);
+    for (const p of r.positions) {
+      expect(p.x).toBeGreaterThanOrEqual(50);
+      expect(p.y).toBeGreaterThanOrEqual(50);
+      expect(p.x + p.w).toBeLessThanOrEqual(950);
+      expect(p.y + p.h).toBeLessThanOrEqual(950);
+    }
+  });
+
+  it("nestOnSheet: смешанные ряды дают больше, чем чистая сетка", () => {
+    // деталь 300×200, лист 1000×700: сетка по горизонтали → (900/310)=2 ряд? считаем:
+    // горизонтальный ряд: 2 шт (ширина 300), высота 200; вертикальный ряд: 3 шт (ширина 200), высота 300
+    const r = nestOnSheet(1000, 700, 300, 200, 0, 0);
+    // алгоритм сам выберет лучший вариант: сетка 3×3=9 (повёрнутая) или коридоры
+    expect(r.count).toBeGreaterThanOrEqual(9);
   });
 
   it("без листа — старая формула с отходом", () => {

@@ -6,43 +6,83 @@ import { defaultTariffs } from "../core/defaults";
 
 const num = (v: string) => (Number.isFinite(parseFloat(v.replace(",", "."))) ? parseFloat(v.replace(",", ".")) : 0);
 
-function NumberTable({
-  title,
+/** Компактная таблица «порог → значение» */
+function TierTable({
   rows,
-  columns,
+  firstHeader,
+  secondHeader,
+  firstKey,
+  secondKey,
   onChange,
 }: {
-  title: string;
-  rows: { maxMm?: number; legMm?: number; k?: number; gapMm?: number; pricePerMeter?: number }[];
-  columns: [string, string];
-  onChange: (i: number, field: "k", value: number) => void;
+  rows: Record<string, unknown>[];
+  firstHeader: string;
+  secondHeader: string;
+  firstKey: string;
+  secondKey: string;
+  onChange: (i: number, value: number) => void;
 }) {
   return (
-    <div className="field-demo wide">
-      <label>{title}</label>
-      <table className="smeta-table coeff-table">
-        <thead>
-          <tr>
-            <th>{columns[0]}</th>
-            <th>{columns[1]}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
+    <table className="smeta-table coeff-table">
+      <thead>
+        <tr>
+          <th>{firstHeader}</th>
+          <th>{secondHeader}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => {
+          const first = r[firstKey] as number;
+          const isLast = i === rows.length - 1;
+          return (
             <tr key={i}>
-              <td>{r.maxMm === Infinity ? "выше" : r.maxMm ?? r.legMm}</td>
+              <td>{isLast ? "выше" : first}</td>
               <td>
                 <input
                   type="number"
                   step="0.1"
-                  value={r.k ?? r.gapMm ?? r.pricePerMeter ?? 0}
-                  onChange={(e) => onChange(i, "k", num(e.target.value))}
+                  value={(r[secondKey] as number) ?? 0}
+                  onChange={(e) => onChange(i, num(e.target.value))}
                 />
               </td>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function Group({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
+  return (
+    <div className="tariff-group">
+      <h4>{title}</h4>
+      <small className="group-hint">{hint}</small>
+      {children}
+    </div>
+  );
+}
+
+function NumField({
+  label,
+  unit,
+  value,
+  onChange,
+  step = "1",
+}: {
+  label: string;
+  unit: string;
+  value: number;
+  onChange: (v: number) => void;
+  step?: string;
+}) {
+  return (
+    <div className="field-demo">
+      <label>{label}</label>
+      <div className="text-field">
+        <input type="number" step={step} value={value} onChange={(e) => onChange(num(e.target.value))} />
+        <b>{unit}</b>
+      </div>
     </div>
   );
 }
@@ -52,8 +92,8 @@ export default function Settings() {
   const [saved, setSaved] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
+  const [tierMatId, setTierMatId] = useState("");
 
-  // При загрузке старых настроек без gapByThickness — дополнить дефолтом
   useEffect(() => {
     window.api.settings.get().then((loaded) => {
       if (!loaded.tariffs.gapByThickness?.length) {
@@ -89,7 +129,6 @@ export default function Settings() {
   };
 
   const loadModels = async () => {
-    if (!s) return;
     setTesting(true);
     try {
       const r = await window.api.ai.models();
@@ -99,6 +138,7 @@ export default function Settings() {
     }
   };
 
+  // === материалы ===
   const updMaterial = (i: number, patch: Partial<Material>) => {
     if (!s) return;
     const materials = s.materials.map((m, idx) => (idx === i ? { ...m, ...patch } : m));
@@ -122,7 +162,6 @@ export default function Settings() {
   };
 
   // === цена металла по толщине ===
-  const [tierMatId, setTierMatId] = useState("");
   const tierMaterial = s?.materials.find((m) => m.id === (tierMatId || s?.materials[0]?.id)) ?? null;
   const tiers = tierMaterial?.priceTiers ?? [];
 
@@ -141,7 +180,6 @@ export default function Settings() {
     setTiers(next);
   };
 
-  // Новый диапазон вставляется перед строкой «выше» с пустым порогом — пользователь вводит толщину
   const addTier = () => {
     if (!s || !tierMaterial) return;
     const price = tiers[tiers.length - 1]?.pricePerTon ?? tierMaterial.pricePerTon;
@@ -169,7 +207,7 @@ export default function Settings() {
           <span>КОНФИГУРАЦИЯ</span>
           <h2>Настройки</h2>
         </div>
-        <p>Тарифы, материалы и параметры ИИ. Изменения применяются ко всем новым расчётам.</p>
+        <p>Каждый блок подписан строкой сметы, на которую он влияет. Изменения применяются к новым расчётам.</p>
       </div>
 
       <div className="component-board">
@@ -193,7 +231,7 @@ export default function Settings() {
           </div>
           <div className="field-demo wide">
             <label>Модель</label>
-            <div className="text-field"><input value="gpt-6-luna" disabled /><b></b></div>
+            <div className="text-field"><input value="gpt-6-luna" disabled /></div>
             <small>Модель фиксируется разработчиком — выбрана лучшая по чтению чертежей и цене.</small>
           </div>
         </div>
@@ -206,133 +244,90 @@ export default function Settings() {
       </div>
 
       <div className="component-board">
-        <span className="board-label">ТАРИФЫ</span>
-        <div className="form-board params-grid">
-          <div className="field-demo">
-            <label>Отход металла</label>
-            <div className="text-field">
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                max="1"
-                value={s.tariffs.wasteRate}
-                onChange={(e) => updTariffs({ wasteRate: num(e.target.value) })}
-              />
-              <b>доля</b>
-            </div>
-          </div>
-          <div className="field-demo">
-            <label>Гибка</label>
-            <div className="text-field">
-              <input
-                type="number"
-                value={s.tariffs.bendEach}
-                onChange={(e) => updTariffs({ bendEach: num(e.target.value) })}
-              />
-              <b>₽/гиб</b>
-            </div>
-          </div>
-          <div className="field-demo">
-            <label>Цинкование</label>
-            <div className="text-field">
-              <input
-                type="number"
-                value={s.tariffs.zincPerTon}
-                onChange={(e) => updTariffs({ zincPerTon: num(e.target.value) })}
-              />
-              <b>₽/т</b>
-            </div>
-          </div>
-          <div className="field-demo">
-            <label>Наценка по умолчанию</label>
-            <div className="text-field">
-              <input
-                type="number"
-                value={s.tariffs.markupPct}
-                onChange={(e) => updTariffs({ markupPct: num(e.target.value) })}
-              />
-              <b>%</b>
-            </div>
-          </div>
-          <div className="field-demo">
-            <label>Врезка (прокол) лазера</label>
-            <div className="text-field">
-              <input
-                type="number"
-                value={s.tariffs.pierceEach}
-                onChange={(e) => updTariffs({ pierceEach: num(e.target.value) })}
-              />
-              <b>₽/шт</b>
-            </div>
-          </div>
-          <div className="field-demo">
-            <label>Лист по умолчанию — ширина</label>
-            <div className="text-field">
-              <input
-                type="number"
-                value={s.sheet.w}
-                onChange={(e) => upd({ sheet: { ...s.sheet, w: num(e.target.value) } })}
-              />
-              <b>мм</b>
-            </div>
-          </div>
-          <div className="field-demo">
-            <label>Лист по умолчанию — высота</label>
-            <div className="text-field">
-              <input
-                type="number"
-                value={s.sheet.h}
-                onChange={(e) => upd({ sheet: { ...s.sheet, h: num(e.target.value) } })}
-              />
-              <b>мм</b>
-            </div>
-          </div>
-        </div>
+        <span className="board-label">ТАРИФЫ ПРОИЗВОДСТВА</span>
+        <div className="settings-groups">
+          <Group title="Лазерная резка" hint="Влияет на строку «Лазерная резка»: длина реза × цена по толщине + проколы">
+            <TierTable
+              rows={s.tariffs.cutPriceTiers as unknown as Record<string, unknown>[]}
+              firstHeader="Толщина до, мм"
+              secondHeader="Резка, ₽/м"
+              firstKey="maxMm"
+              secondKey="pricePerMeter"
+              onChange={(i, v) =>
+                updTariffs({
+                  cutPriceTiers: s.tariffs.cutPriceTiers.map((r, idx) =>
+                    idx === i ? { ...r, pricePerMeter: v } : r,
+                  ),
+                })
+              }
+            />
+            <NumField label="Врезка (прокол)" unit="₽/шт" value={s.tariffs.pierceEach} onChange={(v) => updTariffs({ pierceEach: v })} />
+          </Group>
 
-        <NumberTable
-          title="Цена резки по толщине листа (₽/м)"
-          columns={["Толщина до, мм", "Цена резки, ₽/м"]}
-          rows={s.tariffs.cutPriceTiers}
-          onChange={(i, _f, v) => {
-            const cutPriceTiers = s.tariffs.cutPriceTiers.map((r, idx) =>
-              idx === i ? { ...r, pricePerMeter: v } : r,
-            );
-            updTariffs({ cutPriceTiers });
-          }}
-        />
-        <NumberTable
-          title="Цена сварки по катету шва (₽/м)"
-          columns={["Катет до, мм", "Цена сварки, ₽/м"]}
-          rows={s.tariffs.weldPriceTiers}
-          onChange={(i, _f, v) => {
-            const weldPriceTiers = s.tariffs.weldPriceTiers.map((r, idx) =>
-              idx === i ? { ...r, pricePerMeter: v } : r,
-            );
-            updTariffs({ weldPriceTiers });
-          }}
-        />
-        <NumberTable
-          title="Зазор между деталями на листе по толщине металла"
-          columns={["Толщина до, мм", "Зазор, мм"]}
-          rows={s.tariffs.gapByThickness}
-          onChange={(i, _f, v) => {
-            const gapByThickness = s.tariffs.gapByThickness.map((r, idx) =>
-              idx === i ? { ...r, gapMm: v } : r,
-            );
-            updTariffs({ gapByThickness });
-          }}
-        />
+          <Group title="Гибка" hint="Влияет на строку «Гибка»: количество гибов × цена">
+            <NumField label="За один гиб" unit="₽/гиб" value={s.tariffs.bendEach} onChange={(v) => updTariffs({ bendEach: v })} />
+          </Group>
+
+          <Group title="Сварка" hint="Влияет на строку «Сварка»: длина швов × цена по катету">
+            <TierTable
+              rows={s.tariffs.weldPriceTiers as unknown as Record<string, unknown>[]}
+              firstHeader="Катет до, мм"
+              secondHeader="Сварка, ₽/м"
+              firstKey="legMm"
+              secondKey="pricePerMeter"
+              onChange={(i, v) =>
+                updTariffs({
+                  weldPriceTiers: s.tariffs.weldPriceTiers.map((r, idx) =>
+                    idx === i ? { ...r, pricePerMeter: v } : r,
+                  ),
+                })
+              }
+            />
+          </Group>
+
+          <Group title="Цинкование" hint="Влияет на строку «Цинкование»: вес × цена">
+            <NumField label="За тонну" unit="₽/т" value={s.tariffs.zincPerTon} onChange={(v) => updTariffs({ zincPerTon: v })} />
+          </Group>
+
+          <Group title="Итог сметы" hint="Наценка добавляется к полной сумме; отход — только при расчёте металла по весу">
+            <NumField label="Наценка по умолчанию" unit="%" value={s.tariffs.markupPct} onChange={(v) => updTariffs({ markupPct: v })} />
+            <NumField label="Отход металла (без раскладки)" unit="доля" value={s.tariffs.wasteRate} onChange={(v) => updTariffs({ wasteRate: v })} step="0.01" />
+          </Group>
+
+          <Group title="Раскладка на листе" hint="Зазор по толщине — подставляется на экране расчёта автоматически">
+            <TierTable
+              rows={s.tariffs.gapByThickness as unknown as Record<string, unknown>[]}
+              firstHeader="Толщина до, мм"
+              secondHeader="Зазор, мм"
+              firstKey="maxMm"
+              secondKey="gapMm"
+              onChange={(i, v) =>
+                updTariffs({
+                  gapByThickness: s.tariffs.gapByThickness.map((r, idx) =>
+                    idx === i ? { ...r, gapMm: v } : r,
+                  ),
+                })
+              }
+            />
+            <div className="params-grid">
+              <NumField label="Лист по умолчанию — ширина" unit="мм" value={s.sheet.w} onChange={(v) => upd({ sheet: { ...s.sheet, w: v } })} />
+              <NumField label="Лист по умолчанию — высота" unit="мм" value={s.sheet.h} onChange={(v) => upd({ sheet: { ...s.sheet, h: v } })} />
+            </div>
+          </Group>
+        </div>
       </div>
 
       <div className="component-board">
-        <span className="board-label">МАТЕРИАЛЫ</span>
+        <span className="board-label">МАТЕРИАЛЫ И ЦЕНА МЕТАЛЛА</span>
+        <small className="group-hint">
+          Влияет на строку «Металл»: вес × цена за тонну по толщине. Отход и раскладка — выше, в «Раскладке на листе».
+        </small>
         <table className="smeta-table coeff-table">
           <thead>
             <tr>
               <th>Название</th>
               <th>Плотность, кг/м³</th>
-              <th>Цена, ₽/т</th>
+              <th>Базовая цена, ₽/т</th>
               <th>Без цинка</th>
               <th></th>
             </tr>
@@ -378,12 +373,9 @@ export default function Settings() {
         <button className="button secondary small" onClick={addMaterial}>
           <Icon name="plus" size={14} /> Добавить материал
         </button>
-      </div>
 
-      <div className="component-board">
-        <span className="board-label">ЦЕНА МЕТАЛЛА ПО ТОЛЩИНЕ</span>
         <div className="field-demo">
-          <label>Материал</label>
+          <label>Цена металла по толщине — материал</label>
           <div className="select-field">
             <select value={tierMatId || s.materials[0]?.id || ""} onChange={(e) => setTierMatId(e.target.value)}>
               {s.materials.map((m) => (
@@ -395,46 +387,28 @@ export default function Settings() {
         </div>
         {tierMaterial && (
           <>
-            <table className="smeta-table coeff-table">
-              <thead>
-                <tr>
-                  <th>Толщина до, мм</th>
-                  <th>Цена, ₽/т</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {tiers.map((t, i) => (
-                  <tr key={i}>
-                    <td>
-                      <input
-                        type="number"
-                        disabled={t.maxMm === Infinity}
-                        value={t.maxMm === Infinity ? "" : t.maxMm}
-                        placeholder="выше"
-                        onChange={(e) => updTier(i, { maxMm: num(e.target.value) })}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        value={t.pricePerTon}
-                        onChange={(e) => updTier(i, { pricePerTon: num(e.target.value) })}
-                      />
-                    </td>
-                    <td>
-                      <button className="button ghost small" onClick={() => removeTier(i)} disabled={tiers.length <= 1}>
-                        <Icon name="close" size={14} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <button className="button secondary small" onClick={addTier}>
-              <Icon name="plus" size={14} /> Добавить диапазон
-            </button>
-            <small>Если таблица пуста, используется базовая цена материала. «Толщина до» последней строки — всегда «выше».</small>
+            <TierTable
+              rows={tiers as unknown as Record<string, unknown>[]}
+              firstHeader="Толщина до, мм"
+              secondHeader="Металл, ₽/т"
+              firstKey="maxMm"
+              secondKey="pricePerTon"
+              onChange={(i, v) => updTier(i, { pricePerTon: v })}
+            />
+            <div className="smeta-actions">
+              <button className="button secondary small" onClick={addTier}>
+                <Icon name="plus" size={14} /> Добавить диапазон
+              </button>
+              {tiers.length > 1 && (
+                <button className="button ghost small" onClick={() => removeTier(tiers.length - 2)}>
+                  Убрать последний диапазон
+                </button>
+              )}
+            </div>
+            <small>
+              Если таблица пуста — используется базовая цена материала. Последняя строка всегда «выше».
+              Базовая цена материала: {fmt(tierMaterial.pricePerTon)} ₽/т.
+            </small>
           </>
         )}
       </div>
@@ -444,7 +418,6 @@ export default function Settings() {
           Сохранить настройки <Icon name="check" size={16} />
         </button>
         {saved && <small className="success-text">Сохранено</small>}
-        <small>Дефолтная цена металла задаётся у каждого материала в списке (₽/т, сейчас {fmt(s.materials[0]?.pricePerTon ?? 0)}).</small>
       </div>
     </section>
   );

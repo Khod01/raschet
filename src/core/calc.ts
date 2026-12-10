@@ -20,6 +20,62 @@ export function gapFor(tariffs: Tariffs, thicknessMm: number): number {
   return 3;
 }
 
+export interface NestPosition {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface NestResult {
+  count: number;
+  positions: NestPosition[];
+}
+
+/**
+ * Коридорный нестинг одинаковых деталей: ряды с выбором ориентации,
+ * отступ от края листа и зазор между деталями — раздельно. Детерминирован.
+ */
+export function nestOnSheet(
+  sheetW: number,
+  sheetH: number,
+  bw: number,
+  bh: number,
+  margin: number,
+  gap: number,
+): NestResult {
+  const positions: NestPosition[] = [];
+  if (!(sheetW > 0 && sheetH > 0 && bw > 0 && bh > 0)) return { count: 0, positions };
+  const freeW = sheetW - 2 * margin;
+  const freeH = sheetH - 2 * margin;
+  if (freeW <= 0 || freeH <= 0) return { count: 0, positions };
+
+  const orientations: [number, number][] = [
+    [bw, bh],
+    [bh, bw],
+  ];
+
+  let y = margin;
+  // защита от бесконечного цикла: деталь, не влезающая по высоте ни в одной ориентации
+  const minH = Math.min(bw, bh);
+  while (freeH - (y - margin) >= minH) {
+    // выбор ориентации ряда: где в ряд влезает больше деталей
+    let best: { n: number; w: number; h: number } | null = null;
+    for (const [pw, ph] of orientations) {
+      if (pw > freeW || ph > freeH - (y - margin)) continue;
+      const n = Math.floor((freeW + gap) / (pw + gap));
+      if (n > 0 && (!best || n > best.n)) best = { n, w: pw, h: ph };
+    }
+    if (!best) break;
+    for (let i = 0; i < best.n; i++) {
+      positions.push({ x: margin + i * (best.w + gap), y, w: best.w, h: best.h });
+    }
+    y += best.h + gap;
+  }
+
+  return { count: positions.length, positions };
+}
+
 /** Цена материала ₽/т с учётом таблицы толщин */
 export function materialPrice(material: Material, thicknessMm: number): number {
   if (material.priceTiers?.length) {
