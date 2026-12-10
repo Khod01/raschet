@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import type { Material, Tariffs } from "../core/types";
 import type { Settings } from "../core/store";
@@ -89,9 +89,10 @@ function NumField({
 
 export default function Settings() {
   const [s, setS] = useState<Settings | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [autoSaved, setAutoSaved] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
+  const firstS = useRef(true);
 
   useEffect(() => {
     window.api.settings.get().then((loaded) => {
@@ -108,14 +109,21 @@ export default function Settings() {
     });
   }, []);
 
-  const save = async (next?: Settings) => {
+  // автосохранение: любое изменение применяется автоматически (пауза 600 мс после последнего)
+  useEffect(() => {
+    if (firstS.current) {
+      firstS.current = false;
+      return;
+    }
     if (!s) return;
-    const value = next ?? s;
-    setS(value);
-    await window.api.settings.set(value);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 1500);
-  };
+    const t = setTimeout(() => {
+      window.api.settings.set(s).then(() => {
+        setAutoSaved(true);
+        setTimeout(() => setAutoSaved(false), 2000);
+      });
+    }, 600);
+    return () => clearTimeout(t);
+  }, [s]);
 
   const upd = (patch: Partial<Settings>) => {
     if (!s) return;
@@ -417,10 +425,10 @@ export default function Settings() {
       </div>
 
       <div className="component-board save-bar">
-        <button className="button primary" onClick={() => save()}>
-          Сохранить настройки <Icon name="check" size={16} />
-        </button>
-        {saved && <small className="success-text">Сохранено</small>}
+        <small className="success-text">
+          <Icon name="check" size={14} /> Настройки применяются автоматически сразу после изменения
+          {autoSaved && " — сохранено"}
+        </small>
       </div>
     </section>
   );
