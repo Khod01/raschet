@@ -420,6 +420,17 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
                 </svg>
                 <div className="metrics nest-metrics">
                   <div><span>Влезает на лист</span><b>{nest.count} шт</b></div>
+                  {Number(qty) >= 1 && nest.count > 0 && (() => {
+                    const sheets = Math.ceil(Math.max(1, Math.round(Number(qty) || 1)) / nest.count);
+                    return (
+                      <>
+                        <div><span>Тираж {Math.round(Number(qty))} шт — потребуется</span><b>{sheets} лист(ов)</b></div>
+                        {sheetWeightKg > 0 && material && (
+                          <div><span>Металл на тираж</span><b>{fmt(sheets * (sheetWeightKg / 1000) * (material.priceTiers?.find((t) => Number(thickness) <= t.maxMm)?.pricePerTon ?? material.pricePerTon))} ₽</b></div>
+                        )}
+                      </>
+                    );
+                  })()}
                   {sheetWeightKg > 0 && material && (
                     <>
                       <div><span>Вес листа</span><b>{fmt(sheetWeightKg)} кг</b></div>
