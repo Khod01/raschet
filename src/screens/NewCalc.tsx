@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { gapFor, materialPrice, nestOnSheet, validateInput, type NestResult } from "../core/calc";
+import { gapFor, materialPrice, nestOnSheet, round2, validateInput, type NestResult } from "../core/calc";
 import type { DxfGeometry, DrawingData, Material, OperationKey, SmetaInput } from "../core/types";
 import type { Settings } from "../core/store";
 

@@ -129,7 +129,6 @@ describe("settings", () => {
       { maxMm: Infinity, pricePerMeter: 70 },
     ];
     // нормализация на чтении выбрасывает средний битый порог
-    const s4 = getSettings(db, { maskKey: true });
     // сохраняем через полный цикл: load → migrate → normalize отбрасывает null-порог
     saveSettings(db, s3);
     const s5 = getSettings(db);

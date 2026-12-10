@@ -409,6 +409,7 @@ export default function Settings() {
         <button className="button secondary small" onClick={addMaterial}>
           <Icon name="plus" size={14} /> Добавить материал
         </button>
+        <small className="group-hint">Вводите пороги толщины по возрастанию (0,5 → 2 → 4 → 8 → «выше»).</small>
       </div>
 
       <div className="component-board save-bar">
