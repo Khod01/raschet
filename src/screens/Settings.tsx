@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { addPriceTier } from "../core/calc";
+import { addPriceTier, insertBeforeLast, materialPrice, nextThreshold, removeRow } from "../core/calc";
 import type { Material, Tariffs } from "../core/types";
 import type { Settings } from "../core/store";
 import { defaultTariffs } from "../core/defaults";
@@ -118,7 +118,7 @@ function RangeHint({
     else if (i === 0) range = `тоньше ${v_first(r, firstKey)} мм`;
     else if (isLast) range = `толще ${prev} мм`;
     else range = `от ${prev} до ${v_first(r, firstKey)} мм`;
-    return `${range} — ${v.toLocaleString("ru-RU")} ${unit}`;
+    return `${range} — ${(v ?? 0).toLocaleString("ru-RU")} ${unit}`;
   });
   return (
     <small className="range-hint">
@@ -132,23 +132,7 @@ function v_first(r: Record<string, unknown>, key: string): unknown {
   return v === Infinity ? "∞" : v;
 }
 
-/** Новый диапазон вставляется перед строкой «свыше» */
-function insertBeforeLast<T>(rows: T[], makeMiddle: (last: T) => T): T[] {
-  if (!rows.length) return rows;
-  const last = rows[rows.length - 1];
-  return [...rows.slice(0, -1), makeMiddle(last), last];
-}
-
-/** Удаление строки: если убрали «свыше», новый последний порог становится «свыше» */
-function removeRow<T>(rows: T[], i: number, lastKey: keyof T): T[] {
-  const next = rows.filter((_, idx) => idx !== i);
-  if (next.length) {
-    const last = next[next.length - 1];
-    const v = last[lastKey] as unknown as number;
-    if (!Number.isFinite(v)) next[next.length - 1] = { ...last, [lastKey]: Infinity };
-  }
-  return next;
-}
+/** Пересказывает таблицу порогов человеческим языком: «до 2 мм — 28 ₽/м; от 2 до 6 — 35…» */
 
 function Group({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
   return (
@@ -321,8 +305,8 @@ export default function Settings() {
               }
               onAdd={() =>
                 updTariffs({
-                  cutPriceTiers: insertBeforeLast(s.tariffs.cutPriceTiers, (last) => ({
-                    maxMm: 0,
+                  cutPriceTiers: insertBeforeLast(s.tariffs.cutPriceTiers, (prev, last) => ({
+                    maxMm: nextThreshold(prev),
                     pricePerMeter: last.pricePerMeter,
                   })),
                 })
@@ -356,8 +340,8 @@ export default function Settings() {
               }
               onAdd={() =>
                 updTariffs({
-                  weldPriceTiers: insertBeforeLast(s.tariffs.weldPriceTiers, (last) => ({
-                    legMm: 0,
+                  weldPriceTiers: insertBeforeLast(s.tariffs.weldPriceTiers, (prev, last) => ({
+                    legMm: nextThreshold(prev),
                     pricePerMeter: last.pricePerMeter,
                   })),
                 })
@@ -395,8 +379,8 @@ export default function Settings() {
               }
               onAdd={() =>
                 updTariffs({
-                  gapByThickness: insertBeforeLast(s.tariffs.gapByThickness, (last) => ({
-                    maxMm: 0,
+                  gapByThickness: insertBeforeLast(s.tariffs.gapByThickness, (prev, last) => ({
+                    maxMm: nextThreshold(prev),
                     gapMm: last.gapMm,
                   })),
                 })

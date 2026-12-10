@@ -102,7 +102,32 @@ export function addPriceTier(
     ];
   }
   const last = tiers[tiers.length - 1];
-  return [...tiers.slice(0, -1), { maxMm: 0, pricePerTon: last.pricePerTon }, last];
+  const prev = tiers.length >= 2 ? tiers[tiers.length - 2] : null;
+  return [...tiers.slice(0, -1), { maxMm: nextThreshold(prev), pricePerTon: last.pricePerTon }, last];
+}
+
+/** Порог для новой строки: на 1 больше предыдущего (2 → 3 → 6 → 7), чтобы не ломать порядок */
+export function nextThreshold(prev: { maxMm?: number; legMm?: number } | null | undefined): number {
+  const v = prev ? (prev.maxMm ?? prev.legMm) : null;
+  return v != null && Number.isFinite(v) ? v + 1 : 0;
+}
+
+/** Новый диапазон вставляется перед строкой «свыше» */
+export function insertBeforeLast<T>(rows: T[], makeMiddle: (prev: T | null, last: T) => T): T[] {
+  if (!rows.length) return rows;
+  const last = rows[rows.length - 1];
+  const prev = rows.length >= 2 ? rows[rows.length - 2] : null;
+  return [...rows.slice(0, -1), makeMiddle(prev, last), last];
+}
+
+/** Удаление строки: новый последний порог ВСЕГДА становится «свыше» (Infinity) */
+export function removeRow<T>(rows: T[], i: number, lastKey: keyof T): T[] {
+  const next = rows.filter((_, idx) => idx !== i);
+  if (next.length) {
+    const last = next[next.length - 1];
+    next[next.length - 1] = { ...last, [lastKey]: Infinity };
+  }
+  return next;
 }
 
 /** Вес детали, кг: ручной ввод, либо (площадь − отверстия) × толщина × плотность */

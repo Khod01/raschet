@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { addPriceTier, computeSmeta, nestOnSheet, validateInput } from "../src/core/calc";
+import { addPriceTier, computeSmeta, insertBeforeLast, nestOnSheet, nextThreshold, removeRow, validateInput } from "../src/core/calc";
 import type { Material, OperationKey, SmetaInput, Tariffs } from "../src/core/types";
 
 const steel: Material = {
@@ -182,11 +182,11 @@ describe("новые функции", () => {
     expect(r.rows.find((x) => x.key === "metal")!.amount).toBeCloseTo(5519.53125 / 4, 2);
   });
 
-  it("addPriceTier: новый диапазон всегда перед «выше», Infinity не попадает в середину", () => {
+  it("addPriceTier: новый диапазон всегда перед «выше», порог = предыдущий + 1", () => {
     const added = addPriceTier([{ maxMm: 8, pricePerTon: 72000 }, { maxMm: Infinity, pricePerTon: 70000 }], 75000);
     expect(added).toEqual([
       { maxMm: 8, pricePerTon: 72000 },
-      { maxMm: 0, pricePerTon: 70000 },
+      { maxMm: 9, pricePerTon: 70000 },
       { maxMm: Infinity, pricePerTon: 70000 },
     ]);
     // симуляция сохранения/перезапуска: Infinity в середине не появился
@@ -196,6 +196,46 @@ describe("новые функции", () => {
     expect(addPriceTier(undefined, 75000)).toEqual([
       { maxMm: 0, pricePerTon: 75000 },
       { maxMm: Infinity, pricePerTon: 75000 },
+    ]);
+  });
+
+  it("removeRow: после удаления «свыше» новый последний порог становится «свыше»", () => {
+    const cut = removeRow(
+      [
+        { maxMm: 2, pricePerMeter: 28 },
+        { maxMm: 6, pricePerMeter: 35 },
+        { maxMm: Infinity, pricePerMeter: 70 },
+      ],
+      2,
+      "maxMm",
+    );
+    expect(cut).toEqual([
+      { maxMm: 2, pricePerMeter: 28 },
+      { maxMm: Infinity, pricePerMeter: 35 },
+    ]);
+    const weld = removeRow(
+      [
+        { legMm: 3, pricePerMeter: 640 },
+        { legMm: Infinity, pricePerMeter: 1360 },
+      ],
+      1,
+      "legMm",
+    );
+    expect(weld).toEqual([{ legMm: Infinity, pricePerMeter: 640 }]);
+  });
+
+  it("insertBeforeLast: порог новой строки между предыдущим и «выше»", () => {
+    const rows = insertBeforeLast(
+      [
+        { maxMm: 2, pricePerMeter: 28 },
+        { maxMm: Infinity, pricePerMeter: 70 },
+      ],
+      (prev, last) => ({ maxMm: nextThreshold(prev), pricePerMeter: last.pricePerMeter }),
+    );
+    expect(rows).toEqual([
+      { maxMm: 2, pricePerMeter: 28 },
+      { maxMm: 3, pricePerMeter: 70 },
+      { maxMm: Infinity, pricePerMeter: 70 },
     ]);
   });
 
