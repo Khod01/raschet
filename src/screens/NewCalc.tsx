@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { gapFor, nestOnSheet, validateInput, type NestResult } from "../core/calc";
+import { gapFor, materialPrice, nestOnSheet, validateInput, type NestResult } from "../core/calc";
 import type { DxfGeometry, DrawingData, Material, OperationKey, SmetaInput } from "../core/types";
 import type { Settings } from "../core/store";
 
@@ -422,19 +422,26 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
                   <div><span>Влезает на лист</span><b>{nest.count} шт</b></div>
                   {Number(qty) >= 1 && nest.count > 0 && (() => {
                     const sheets = Math.ceil(Math.max(1, Math.round(Number(qty) || 1)) / nest.count);
+                    const metalApplies = ops.cut && !customerMetal && material;
                     return (
                       <>
                         <div><span>Тираж {Math.round(Number(qty))} шт — потребуется</span><b>{sheets} лист(ов)</b></div>
-                        {sheetWeightKg > 0 && material && (
-                          <div><span>Металл на тираж</span><b>{fmt(sheets * (sheetWeightKg / 1000) * (material.priceTiers?.find((t) => Number(thickness) <= t.maxMm)?.pricePerTon ?? material.pricePerTon))} ₽</b></div>
+                        {metalApplies && sheetWeightKg > 0 && (
+                          <div><span>Металл на тираж</span><b>{fmt(sheets * (sheetWeightKg / 1000) * materialPrice(material, Number(thickness) || 0))} ₽</b></div>
+                        )}
+                        {ops.cut && customerMetal && (
+                          <div><span>Металл заказчика</span><b>в смету не включается</b></div>
+                        )}
+                        {!ops.cut && (
+                          <div><span>Без резки металл</span><b>не начисляется</b></div>
                         )}
                       </>
                     );
                   })()}
-                  {sheetWeightKg > 0 && material && (
+                  {ops.cut && !customerMetal && material && sheetWeightKg > 0 && (
                     <>
                       <div><span>Вес листа</span><b>{fmt(sheetWeightKg)} кг</b></div>
-                      <div><span>Цена листа</span><b>{fmt((sheetWeightKg / 1000) * (material.priceTiers?.find((t) => Number(thickness) <= t.maxMm)?.pricePerTon ?? material.pricePerTon))} ₽</b></div>
+                      <div><span>Цена листа</span><b>{fmt((sheetWeightKg / 1000) * materialPrice(material, Number(thickness) || 0))} ₽</b></div>
                     </>
                   )}
                 </div>

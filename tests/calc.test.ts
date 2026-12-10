@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeSmeta, nestOnSheet, partsOnSheet, validateInput } from "../src/core/calc";
+import { computeSmeta, nestOnSheet, validateInput } from "../src/core/calc";
 import type { Material, OperationKey, SmetaInput, Tariffs } from "../src/core/types";
 
 const steel: Material = {
@@ -180,15 +180,6 @@ describe("новые функции", () => {
     );
     expect(r.metalInfo!.sheets).toBe(1);
     expect(r.rows.find((x) => x.key === "metal")!.amount).toBeCloseTo(5519.53125 / 4, 2);
-  });
-
-  it("partsOnSheet: сетка с зазором, лучший из двух поворотов", () => {
-    // зазор 5: 1250×2500, деталь 134×102 → 9×23=207; поворот 11×18=198 → 207
-    expect(partsOnSheet(1250, 2500, 134, 102, 5)).toBe(207);
-    expect(partsOnSheet(1250, 2500, 134, 102, 0)).toBe(9 * 24);
-    // деталь длиннее листа в одном повороте → 0, в другом 9
-    expect(partsOnSheet(3000, 1000, 2500, 100, 3)).toBe(9);
-    expect(partsOnSheet(2000, 1000, 2500, 100, 3)).toBe(0);
   });
 
   it("nestOnSheet: отступ края и зазор раздельно, коридорный нестинг с поворотами", () => {

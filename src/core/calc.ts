@@ -1,17 +1,5 @@
 import { round2, type Material, type MetalInfo, type OperationKey, type SmetaInput, type SmetaResult, type SmetaRow, type Tariffs } from "./types";
 
-/**
- * Сеточная раскладка габарита детали на лист: оба поворота, лучший вариант.
- * Зазор (gap) — междетальное расстояние и край листа.
- */
-export function partsOnSheet(sheetW: number, sheetH: number, bw: number, bh: number, gap: number): number {
-  if (!(sheetW > 0 && sheetH > 0 && bw > 0 && bh > 0)) return 0;
-  const grid = (pw: number, ph: number) =>
-    Math.max(0, Math.floor((sheetW + gap) / (pw + gap))) *
-    Math.max(0, Math.floor((sheetH + gap) / (ph + gap)));
-  return Math.max(grid(bw, bh), grid(bh, bw));
-}
-
 /** Зазор между деталями по таблице толщин */
 export function gapFor(tariffs: Tariffs, thicknessMm: number): number {
   for (const g of tariffs.gapByThickness) {

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSchema, getSettings, saveSettings, listHistory, saveCalculation, updateCalculation, deleteCalculation, type Db, KEY_MASK } from "../src/core/store";
+import { materialPrice } from "../src/core/calc";
 import { defaultTariffs, defaultMaterials } from "../src/core/defaults";
 
 let dir: string;
@@ -96,6 +97,19 @@ describe("settings", () => {
     // рендерер сохранил настройки с маской — ключ не затёрся
     saveSettings(db, masked);
     expect(getSettings(db).apiKey).toBe("oc_sk_realkey9876");
+  });
+  it("Infinity в priceTiers материалов переживает сохранение и перезапуск", () => {
+    const s = getSettings(db);
+    s.materials[0].priceTiers = [
+      { maxMm: 8, pricePerTon: 72000 },
+      { maxMm: Infinity, pricePerTon: 70000 },
+    ];
+    saveSettings(db, s);
+    // перечитали после «перезапуска» — последний диапазон должен остаться «выше»
+    const s2 = getSettings(db);
+    expect(s2.materials[0].priceTiers![1].maxMm).toBe(Infinity);
+    // 10 мм > 8 → цена из последнего диапазона 70 000, а не базовая 75 000
+    expect(materialPrice(s2.materials[0], 10)).toBe(70000);
   });
   it("устаревшая модель (недоступна в регионе) мигрирует на gpt-6-luna", () => {
     const s = getSettings(db);

@@ -7,6 +7,15 @@ import { encryptSecret, decryptSecret } from "./crypto";
 /** Маска ключа, которую видит интерфейс вместо реального ключа */
 export const KEY_MASK = "••••••••";
 
+/** Последняя строка таблицы порогов — всегда «выше»: чинит Infinity, ставший null в JSON */
+function fixLast<T>(arr: T[], key: keyof T): T[] {
+  return arr.map((r, i) => {
+    const v = r[key] as unknown as number | null | undefined;
+    const bad = i === arr.length - 1 && (v == null || !Number.isFinite(v) || v <= 0);
+    return bad ? { ...r, [key]: Infinity } : r;
+  });
+}
+
 /** Модель ИИ по умолчанию (дешёвая, доступна в регионе, читает чертежи) */
 export const DEFAULT_MODEL = "gpt-6-luna";
 
@@ -71,6 +80,12 @@ export function getSettings(db: Db, opts?: { maskKey?: boolean }): Settings {
     sheet: s.sheet ?? defaultSheet(),
     tariffs: migrateTariffs(s.tariffs, d),
   };
+  // Infinity при записи в JSON становится null — восстанавливаем «выше» у материалов
+  full.materials = full.materials.map((m) =>
+    m.priceTiers?.length
+      ? { ...m, priceTiers: fixLast(m.priceTiers, "maxMm") }
+      : m,
+  );
   full.apiKey = decryptSecret(full.apiKey);
   if (opts?.maskKey && full.apiKey) full.apiKey = KEY_MASK;
   return full;
@@ -96,12 +111,6 @@ function migrateTariffs(stored: Partial<Tariffs> | undefined, d: Tariffs): Tarif
       pricePerMeter: roundM(r.k * (stored?.weldPerMeter ?? d.weldPerMeter)),
     }));
   }
-  const fixLast = <T extends { maxMm?: number; legMm?: number }>(arr: T[], key: "maxMm" | "legMm"): T[] =>
-    arr.map((r, i) => {
-      const v = r[key] as number | null | undefined;
-      const bad = i === arr.length - 1 && (v == null || !Number.isFinite(v) || v <= 0);
-      return bad ? { ...r, [key]: Infinity } : r;
-    });
   return {
     ...d,
     ...stored,
@@ -112,7 +121,9 @@ function migrateTariffs(stored: Partial<Tariffs> | undefined, d: Tariffs): Tarif
     ),
     cutPriceTiers: fixLast(cutTiers, "maxMm"),
     weldPriceTiers: fixLast(weldTiers, "legMm"),
-  };
+    cutThicknessK: undefined,
+    weldLegK: undefined,
+  } as unknown as Tariffs;
 }
 
 const roundM = (x: number) => Math.round(x * 100) / 100;

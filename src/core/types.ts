@@ -12,16 +12,6 @@ export interface Material {
   noZinc: boolean;
 }
 
-export interface RangeCoeff {
-  maxMm: number;
-  k: number;
-}
-
-export interface LegCoeff {
-  legMm: number;
-  k: number;
-}
-
 export interface GapCoeff {
   maxMm: number;
   gapMm: number;
