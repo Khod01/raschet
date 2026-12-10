@@ -7,51 +7,147 @@ import { defaultTariffs } from "../core/defaults";
 
 const num = (v: string) => (Number.isFinite(parseFloat(v.replace(",", "."))) ? parseFloat(v.replace(",", ".")) : 0);
 
-/** Компактная таблица «порог → значение» */
+/** Компактная таблица «порог → значение» с добавлением/удалением строк */
 function TierTable({
   rows,
   firstHeader,
   secondHeader,
   firstKey,
   secondKey,
-  onChange,
+  onRowChange,
+  onAdd,
+  onRemove,
+  step = "1",
 }: {
   rows: Record<string, unknown>[];
   firstHeader: string;
   secondHeader: string;
   firstKey: string;
   secondKey: string;
-  onChange: (i: number, value: number) => void;
+  onRowChange: (i: number, patch: Record<string, number>) => void;
+  onAdd?: () => void;
+  onRemove?: (i: number) => void;
+  step?: string;
 }) {
   return (
-    <table className="smeta-table coeff-table">
-      <thead>
-        <tr>
-          <th>{firstHeader}</th>
-          <th>{secondHeader}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r, i) => {
-          const first = r[firstKey] as number;
-          const isLast = i === rows.length - 1;
-          return (
-            <tr key={i}>
-              <td>{isLast ? "выше" : first}</td>
-              <td>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={(r[secondKey] as number) ?? 0}
-                  onChange={(e) => onChange(i, num(e.target.value))}
-                />
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <>
+      <table className="smeta-table coeff-table">
+        <thead>
+          <tr>
+            <th>{firstHeader}</th>
+            <th>{secondHeader}</th>
+            {(onAdd || onRemove) && <th></th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => {
+            const isLast = i === rows.length - 1;
+            const prev = i > 0 ? (rows[i - 1][firstKey] as number) : null;
+            const prevFinite = prev != null && Number.isFinite(Number(prev));
+            return (
+              <tr key={i}>
+                <td>
+                  {isLast
+                    ? prevFinite
+                      ? `свыше ${prev} мм`
+                      : "любая толщина"
+                    : (
+                      <input
+                        type="number"
+                        step={step}
+                        value={r[firstKey] as number}
+                        onChange={(e) => onRowChange(i, { [firstKey]: num(e.target.value) })}
+                      />
+                    )}
+                </td>
+                <td>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={(r[secondKey] as number) ?? 0}
+                    onChange={(e) => onRowChange(i, { [secondKey]: num(e.target.value) })}
+                  />
+                </td>
+                {(onAdd || onRemove) && (
+                  <td className="mat-actions">
+                    {onRemove && (
+                      <button
+                        className="button ghost small"
+                        disabled={rows.length <= 1}
+                        title="Убрать строку"
+                        onClick={() => onRemove(i)}
+                      >
+                        −
+                      </button>
+                    )}
+                  </td>
+                )}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {onAdd && (
+        <button className="button secondary small" onClick={onAdd}>
+          <Icon name="plus" size={14} /> Добавить строку
+        </button>
+      )}
+    </>
   );
+}
+
+/** Пересказывает таблицу порогов человеческим языком: «до 2 мм — 28 ₽/м; от 2 до 6 — 35…» */
+function RangeHint({
+  rows,
+  firstKey,
+  secondKey,
+  unit,
+}: {
+  rows: Record<string, unknown>[];
+  firstKey: string;
+  secondKey: string;
+  unit: string;
+}) {
+  if (!rows.length) return null;
+  const parts = rows.map((r, i) => {
+    const v = r[secondKey] as number;
+    const isLast = i === rows.length - 1;
+    const prev = i > 0 ? (rows[i - 1][firstKey] as number) : null;
+    let range: string;
+    if (i === 0 && isLast) range = "любая толщина";
+    else if (i === 0) range = `тоньше ${v_first(r, firstKey)} мм`;
+    else if (isLast) range = `толще ${prev} мм`;
+    else range = `от ${prev} до ${v_first(r, firstKey)} мм`;
+    return `${range} — ${v.toLocaleString("ru-RU")} ${unit}`;
+  });
+  return (
+    <small className="range-hint">
+      Как считается: {parts.join("; ")}. Деталь берёт цену своего диапазона.
+    </small>
+  );
+}
+
+function v_first(r: Record<string, unknown>, key: string): unknown {
+  const v = r[key];
+  return v === Infinity ? "∞" : v;
+}
+
+/** Новый диапазон вставляется перед строкой «свыше» */
+function insertBeforeLast<T>(rows: T[], makeMiddle: (last: T) => T): T[] {
+  if (!rows.length) return rows;
+  const last = rows[rows.length - 1];
+  return [...rows.slice(0, -1), makeMiddle(last), last];
+}
+
+/** Удаление строки: если убрали «свыше», новый последний порог становится «свыше» */
+function removeRow<T>(rows: T[], i: number, lastKey: keyof T): T[] {
+  const next = rows.filter((_, idx) => idx !== i);
+  if (next.length) {
+    const last = next[next.length - 1];
+    const v = last[lastKey] as unknown as number;
+    if (!Number.isFinite(v)) next[next.length - 1] = { ...last, [lastKey]: Infinity };
+  }
+  return next;
 }
 
 function Group({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
@@ -209,43 +305,69 @@ export default function Settings() {
       <div className="component-board">
         <span className="board-label">ТАРИФЫ ПРОИЗВОДСТВА</span>
         <div className="settings-groups">
-          <Group title="Лазерная резка" hint="Влияет на строку «Лазерная резка»: длина реза × цена по толщине + проколы">
+          <Group title="Лазерная резка" hint="Влияет на строку «Лазерная резка»: длина реза × цена по толщине + проколы. Строки можно добавлять и убирать — задайте любые пороги, хоть «до 0,5 мм»">
             <TierTable
               rows={s.tariffs.cutPriceTiers as unknown as Record<string, unknown>[]}
               firstHeader="Толщина до, мм"
               secondHeader="Резка, ₽/м"
               firstKey="maxMm"
               secondKey="pricePerMeter"
-              onChange={(i, v) =>
+              onRowChange={(i, patch) =>
                 updTariffs({
                   cutPriceTiers: s.tariffs.cutPriceTiers.map((r, idx) =>
-                    idx === i ? { ...r, pricePerMeter: v } : r,
+                    idx === i ? { ...r, ...patch } : r,
                   ),
                 })
               }
+              onAdd={() =>
+                updTariffs({
+                  cutPriceTiers: insertBeforeLast(s.tariffs.cutPriceTiers, (last) => ({
+                    maxMm: 0,
+                    pricePerMeter: last.pricePerMeter,
+                  })),
+                })
+              }
+              onRemove={(i) =>
+                updTariffs({ cutPriceTiers: removeRow(s.tariffs.cutPriceTiers, i, "maxMm") })
+              }
             />
             <NumField label="Врезка (прокол)" unit="₽/шт" value={s.tariffs.pierceEach} onChange={(v) => updTariffs({ pierceEach: v })} />
+            <RangeHint rows={s.tariffs.cutPriceTiers as unknown as Record<string, unknown>[]} firstKey="maxMm" secondKey="pricePerMeter" unit="₽/м" />
+            <small>Прокол — это каждый контур на детали (внешний + каждое отверстие/паз): их считаем из DXF.</small>
           </Group>
 
           <Group title="Гибка" hint="Влияет на строку «Гибка»: количество гибов × цена">
             <NumField label="За один гиб" unit="₽/гиб" value={s.tariffs.bendEach} onChange={(v) => updTariffs({ bendEach: v })} />
           </Group>
 
-          <Group title="Сварка" hint="Влияет на строку «Сварка»: длина швов × цена по катету">
+          <Group title="Сварка" hint="Влияет на строку «Сварка»: длина швов × цена по катету. Строки можно добавлять и убирать">
             <TierTable
               rows={s.tariffs.weldPriceTiers as unknown as Record<string, unknown>[]}
               firstHeader="Катет до, мм"
               secondHeader="Сварка, ₽/м"
               firstKey="legMm"
               secondKey="pricePerMeter"
-              onChange={(i, v) =>
+              onRowChange={(i, patch) =>
                 updTariffs({
                   weldPriceTiers: s.tariffs.weldPriceTiers.map((r, idx) =>
-                    idx === i ? { ...r, pricePerMeter: v } : r,
+                    idx === i ? { ...r, ...patch } : r,
                   ),
                 })
               }
+              onAdd={() =>
+                updTariffs({
+                  weldPriceTiers: insertBeforeLast(s.tariffs.weldPriceTiers, (last) => ({
+                    legMm: 0,
+                    pricePerMeter: last.pricePerMeter,
+                  })),
+                })
+              }
+              onRemove={(i) =>
+                updTariffs({ weldPriceTiers: removeRow(s.tariffs.weldPriceTiers, i, "legMm") })
+              }
             />
+            <RangeHint rows={s.tariffs.weldPriceTiers as unknown as Record<string, unknown>[]} firstKey="legMm" secondKey="pricePerMeter" unit="₽/м" />
+            <small>Катет — размер треугольника шва (К3 = 3 мм). Если на чертеже катет не указан, в расчёте берётся 4 мм.</small>
           </Group>
 
           <Group title="Цинкование" hint="Влияет на строку «Цинкование»: вес × цена">
@@ -257,21 +379,34 @@ export default function Settings() {
             <NumField label="Отход металла (без раскладки)" unit="доля" value={s.tariffs.wasteRate} onChange={(v) => updTariffs({ wasteRate: v })} step="0.01" />
           </Group>
 
-          <Group title="Раскладка на листе" hint="Зазор по толщине — подставляется на экране расчёта автоматически">
+          <Group title="Раскладка на листе" hint="Зазор по толщине — подставляется на экране расчёта автоматически. Строки можно добавлять и убирать">
             <TierTable
               rows={s.tariffs.gapByThickness as unknown as Record<string, unknown>[]}
               firstHeader="Толщина до, мм"
               secondHeader="Зазор, мм"
               firstKey="maxMm"
               secondKey="gapMm"
-              onChange={(i, v) =>
+              onRowChange={(i, patch) =>
                 updTariffs({
                   gapByThickness: s.tariffs.gapByThickness.map((r, idx) =>
-                    idx === i ? { ...r, gapMm: v } : r,
+                    idx === i ? { ...r, ...patch } : r,
                   ),
                 })
               }
+              onAdd={() =>
+                updTariffs({
+                  gapByThickness: insertBeforeLast(s.tariffs.gapByThickness, (last) => ({
+                    maxMm: 0,
+                    gapMm: last.gapMm,
+                  })),
+                })
+              }
+              onRemove={(i) =>
+                updTariffs({ gapByThickness: removeRow(s.tariffs.gapByThickness, i, "maxMm") })
+              }
             />
+            <RangeHint rows={s.tariffs.gapByThickness as unknown as Record<string, unknown>[]} firstKey="maxMm" secondKey="gapMm" unit="мм" />
+            <small>Зазор — расстояние между соседними деталями и от края листа при раскладке (лазер не режет «в прилипку»).</small>
             <div className="params-grid">
               <NumField label="Лист по умолчанию — ширина" unit="мм" value={s.sheet.w} onChange={(v) => upd({ sheet: { ...s.sheet, w: v } })} />
               <NumField label="Лист по умолчанию — высота" unit="мм" value={s.sheet.h} onChange={(v) => upd({ sheet: { ...s.sheet, h: v } })} />
@@ -322,7 +457,7 @@ export default function Settings() {
                   )}
                   <td>
                     {ti === rows.length - 1
-                      ? "выше"
+                      ? (ti > 0 ? `свыше ${rows[ti - 1].maxMm === Infinity ? "∞" : rows[ti - 1].maxMm} мм` : "любая толщина")
                       : hasTiers ? (
                           <input
                             type="number"
@@ -409,6 +544,10 @@ export default function Settings() {
         <button className="button secondary small" onClick={addMaterial}>
           <Icon name="plus" size={14} /> Добавить материал
         </button>
+        <small className="range-hint">
+          Как считается: для каждой детали берётся цена её диапазона толщины (см. строку «Материал» на экране расчёта).
+          Кнопка «+» на строке добавляет диапазоны цен по толщине — задайте любые пороги, хоть «до 0,5 мм».
+        </small>
         <small className="group-hint">Вводите пороги толщины по возрастанию (0,5 → 2 → 4 → 8 → «выше»).</small>
       </div>
 

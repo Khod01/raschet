@@ -1279,6 +1279,7 @@ footer > span {
 .history-search { max-width: 360px; margin-bottom: 16px; }
 .field-demo.wide { grid-column: 1 / -1; }
 .materials-table .mat-cell { vertical-align: top; }
+.range-hint { display: block; margin: 8px 0; color: #45514b; font-size: 12.5px; }
 .materials-table .mat-cell input { margin-bottom: 6px; }
 .density-field { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
 .density-field small { font-size: 11px; color: #69746E; }
