@@ -90,20 +90,27 @@ export function weldPrice(tariffs: Tariffs, legMm: number): number {
   return tariffs.weldPerMeter;
 }
 
+/** Добавляет диапазон цен по толщине: новая строка ВСЕГДА перед «выше» */
+export function addPriceTier(
+  tiers: { maxMm: number; pricePerTon: number }[] | undefined,
+  basePricePerTon: number,
+): { maxMm: number; pricePerTon: number }[] {
+  if (!tiers?.length) {
+    return [
+      { maxMm: 0, pricePerTon: basePricePerTon },
+      { maxMm: Infinity, pricePerTon: basePricePerTon },
+    ];
+  }
+  const last = tiers[tiers.length - 1];
+  return [...tiers.slice(0, -1), { maxMm: 0, pricePerTon: last.pricePerTon }, last];
+}
+
 /** Вес детали, кг: ручной ввод, либо (площадь − отверстия) × толщина × плотность */
 export function partWeightKg(input: SmetaInput): number {
   if (input.manualWeightKg != null && input.manualWeightKg > 0) return input.manualWeightKg;
   const { areaM2, holesAreaM2, thicknessMm, material } = input;
   if (!material) return 0;
   return (areaM2 - holesAreaM2) * (thicknessMm / 1000) * material.density;
-}
-
-function thicknessK(tariffs: Tariffs, thicknessMm: number): number {
-  return cutPrice(tariffs, thicknessMm);
-}
-
-function legK(tariffs: Tariffs, legMm: number): number {
-  return weldPrice(tariffs, legMm);
 }
 
 const labels: Record<OperationKey | "metal", string> = {
@@ -157,7 +164,7 @@ export function computeSmeta(input: SmetaInput, tariffs: Tariffs, markupPct: num
       key: "cut",
       label: labels.cut,
       amount: round2(
-        input.cutLengthM * thicknessK(tariffs, input.thicknessMm) + pierceCost,
+        input.cutLengthM * cutPrice(tariffs, input.thicknessMm) + pierceCost,
       ),
     });
   }
@@ -166,7 +173,7 @@ export function computeSmeta(input: SmetaInput, tariffs: Tariffs, markupPct: num
   }
   if (ops.has("weld")) {
     const weldSum = input.welds.reduce(
-      (sum, w) => sum + w.lengthM * legK(tariffs, w.legMm),
+      (sum, w) => sum + w.lengthM * weldPrice(tariffs, w.legMm),
       0,
     );
     rows.push({ key: "weld", label: labels.weld, amount: round2(weldSum) });

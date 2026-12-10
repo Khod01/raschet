@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
+import { addPriceTier } from "../core/calc";
 import type { Material, Tariffs } from "../core/types";
 import type { Settings } from "../core/store";
 import { defaultTariffs } from "../core/defaults";
@@ -92,32 +93,22 @@ export default function Settings() {
   const [autoSaved, setAutoSaved] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
-  const firstS = useRef(true);
+  const loadedRef = useRef<Settings | null>(null);
 
   useEffect(() => {
     window.api.settings.get().then((loaded) => {
-      if (!loaded.tariffs.gapByThickness?.length) {
-        const merged = {
-          ...loaded,
-          tariffs: { ...defaultTariffs(), ...loaded.tariffs, gapByThickness: defaultTariffs().gapByThickness },
-        };
-        setS(merged);
-        window.api.settings.set(merged);
-      } else {
-        setS(loaded);
-      }
+      loadedRef.current = loaded;
+      setS(loaded);
     });
   }, []);
 
   // автосохранение: любое изменение применяется автоматически (пауза 600 мс после последнего)
   useEffect(() => {
-    if (firstS.current) {
-      firstS.current = false;
-      return;
-    }
     if (!s) return;
+    if (s === loadedRef.current) return; // только что загрузили — не сохраняем
     const t = setTimeout(() => {
       window.api.settings.set(s).then(() => {
+        loadedRef.current = s;
         setAutoSaved(true);
         setTimeout(() => setAutoSaved(false), 2000);
       });
@@ -384,11 +375,7 @@ export default function Settings() {
                         title="Добавить диапазон цен по толщине"
                         onClick={() =>
                           updMaterial(idxOf, {
-                            priceTiers: [
-                              ...(m.priceTiers ?? []),
-                              { maxMm: 0, pricePerTon: m.pricePerTon },
-                              { maxMm: Infinity, pricePerTon: m.pricePerTon },
-                            ],
+                            priceTiers: addPriceTier(m.priceTiers, m.pricePerTon),
                           })
                         }
                       >

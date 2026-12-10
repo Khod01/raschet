@@ -7,13 +7,21 @@ import { encryptSecret, decryptSecret } from "./crypto";
 /** Маска ключа, которую видит интерфейс вместо реального ключа */
 export const KEY_MASK = "••••••••";
 
-/** Последняя строка таблицы порогов — всегда «выше»: чинит Infinity, ставший null в JSON */
-function fixLast<T>(arr: T[], key: keyof T): T[] {
-  return arr.map((r, i) => {
+/** Чистит таблицу порогов: нечисловые пороги в середине выбрасываются, последний — всегда «выше» */
+function normalizeTiers<T>(arr: T[], key: keyof T): T[] {
+  const clean = arr.filter((r, i) => {
+    if (i === arr.length - 1) return true;
     const v = r[key] as unknown as number | null | undefined;
-    const bad = i === arr.length - 1 && (v == null || !Number.isFinite(v) || v <= 0);
-    return bad ? { ...r, [key]: Infinity } : r;
+    return v != null && Number.isFinite(v);
   });
+  if (!clean.length) return clean;
+  const last = clean[clean.length - 1];
+  const v = last[key] as unknown as number | null | undefined;
+  if (v !== Infinity) {
+    // последний порог — всегда «выше»
+    clean[clean.length - 1] = { ...last, [key]: Infinity };
+  }
+  return clean;
 }
 
 /** Модель ИИ по умолчанию (дешёвая, доступна в регионе, читает чертежи) */
@@ -83,7 +91,7 @@ export function getSettings(db: Db, opts?: { maskKey?: boolean }): Settings {
   // Infinity при записи в JSON становится null — восстанавливаем «выше» у материалов
   full.materials = full.materials.map((m) =>
     m.priceTiers?.length
-      ? { ...m, priceTiers: fixLast(m.priceTiers, "maxMm") }
+      ? { ...m, priceTiers: normalizeTiers(m.priceTiers, "maxMm") }
       : m,
   );
   full.apiKey = decryptSecret(full.apiKey);
@@ -115,12 +123,12 @@ function migrateTariffs(stored: Partial<Tariffs> | undefined, d: Tariffs): Tarif
     ...d,
     ...stored,
     pierceEach: stored?.pierceEach ?? d.pierceEach,
-    gapByThickness: fixLast(
+    gapByThickness: normalizeTiers(
       stored?.gapByThickness?.length ? stored.gapByThickness : d.gapByThickness,
       "maxMm",
     ),
-    cutPriceTiers: fixLast(cutTiers, "maxMm"),
-    weldPriceTiers: fixLast(weldTiers, "legMm"),
+    cutPriceTiers: normalizeTiers(cutTiers, "maxMm"),
+    weldPriceTiers: normalizeTiers(weldTiers, "legMm"),
     cutThicknessK: undefined,
     weldLegK: undefined,
   } as unknown as Tariffs;

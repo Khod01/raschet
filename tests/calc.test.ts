@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeSmeta, nestOnSheet, validateInput } from "../src/core/calc";
+import { addPriceTier, computeSmeta, nestOnSheet, validateInput } from "../src/core/calc";
 import type { Material, OperationKey, SmetaInput, Tariffs } from "../src/core/types";
 
 const steel: Material = {
@@ -182,8 +182,24 @@ describe("новые функции", () => {
     expect(r.rows.find((x) => x.key === "metal")!.amount).toBeCloseTo(5519.53125 / 4, 2);
   });
 
-  it("nestOnSheet: отступ края и зазор раздельно, коридорный нестинг с поворотами", () => {
-    // лист 1000×1000, отступ 50, зазор 10, деталь 100×60:
+  it("addPriceTier: новый диапазон всегда перед «выше», Infinity не попадает в середину", () => {
+    const added = addPriceTier([{ maxMm: 8, pricePerTon: 72000 }, { maxMm: Infinity, pricePerTon: 70000 }], 75000);
+    expect(added).toEqual([
+      { maxMm: 8, pricePerTon: 72000 },
+      { maxMm: 0, pricePerTon: 70000 },
+      { maxMm: Infinity, pricePerTon: 70000 },
+    ]);
+    // симуляция сохранения/перезапуска: Infinity в середине не появился
+    const roundtrip = JSON.parse(JSON.stringify(added));
+    expect(roundtrip.filter((t: { maxMm: number }) => !Number.isFinite(t.maxMm))).toHaveLength(1);
+    // с пустой таблицей — создаёт базовый диапазон
+    expect(addPriceTier(undefined, 75000)).toEqual([
+      { maxMm: 0, pricePerTon: 75000 },
+      { maxMm: Infinity, pricePerTon: 75000 },
+    ]);
+  });
+
+  it("nestOnSheet: отступ края и зазор раздельно, коридорный нестинг с поворотами", () => {    // лист 1000×1000, отступ 50, зазор 10, деталь 100×60:
     // ряд: (900+10)/(100+10)=8 шт; рядов: (900+10)/(60+10)=13 → 104
     const r = nestOnSheet(1000, 1000, 100, 60, 50, 10);
     expect(r.count).toBe(104);

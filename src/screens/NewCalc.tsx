@@ -138,9 +138,9 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
     }
   }, [ai]);
 
-  // при включении раскладки — предзаполнить зазор из таблицы толщин, отступ = зазору
+  // при включении раскладки — предзаполнить зазор из таблицы толщин (только если поля пустые)
   useEffect(() => {
-    if (sheetOn && settings) {
+    if (sheetOn && settings && !gapStr && !marginStr) {
       const g = gapFor(settings.tariffs, Number(thickness) || 0);
       setGapStr(String(g));
       setMarginStr(String(g));
@@ -427,7 +427,7 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
                       <>
                         <div><span>Тираж {Math.round(Number(qty))} шт — потребуется</span><b>{sheets} лист(ов)</b></div>
                         {metalApplies && sheetWeightKg > 0 && (
-                          <div><span>Металл на тираж</span><b>{fmt(sheets * (sheetWeightKg / 1000) * materialPrice(material, Number(thickness) || 0))} ₽</b></div>
+                          <div><span>Металл на тираж</span><b>{fmt(round2(sheets * (sheetWeightKg / 1000) * materialPrice(material, Number(thickness) || 0)))} ₽</b></div>
                         )}
                         {ops.cut && customerMetal && (
                           <div><span>Металл заказчика</span><b>в смету не включается</b></div>

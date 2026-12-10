@@ -111,6 +111,31 @@ describe("settings", () => {
     // 10 мм > 8 → цена из последнего диапазона 70 000, а не базовая 75 000
     expect(materialPrice(s2.materials[0], 10)).toBe(70000);
   });
+  it("в файле настроек нет старых ключей коэффициентов и битых порогов в середине", () => {
+    const s = getSettings(db);
+    s.materials[0].priceTiers = [
+      { maxMm: 8, pricePerTon: 72000 },
+      { maxMm: Infinity, pricePerTon: 70000 },
+    ];
+    saveSettings(db, s);
+    const raw = readFileSync(db, "utf8");
+    expect(raw).not.toContain("cutThicknessK");
+    expect(raw).not.toContain("weldLegK");
+    // битый порог в середине (null из JSON) выбрасывается нормализацией
+    const s3 = getSettings(db);
+    s3.tariffs.cutPriceTiers = [
+      { maxMm: 2, pricePerMeter: 28 },
+      { maxMm: null as unknown as number, pricePerMeter: 60 },
+      { maxMm: Infinity, pricePerMeter: 70 },
+    ];
+    // нормализация на чтении выбрасывает средний битый порог
+    const s4 = getSettings(db, { maskKey: true });
+    // сохраняем через полный цикл: load → migrate → normalize отбрасывает null-порог
+    saveSettings(db, s3);
+    const s5 = getSettings(db);
+    expect(s5.tariffs.cutPriceTiers.some((t) => !Number.isFinite(t.maxMm) && t.maxMm !== Infinity)).toBe(false);
+    expect(s5.tariffs.cutPriceTiers[s5.tariffs.cutPriceTiers.length - 1].maxMm).toBe(Infinity);
+  });
   it("устаревшая модель (недоступна в регионе) мигрирует на gpt-6-luna", () => {
     const s = getSettings(db);
     s.model = "subq-savant-1.4-free";
