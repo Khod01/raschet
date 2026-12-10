@@ -92,7 +92,6 @@ export default function Settings() {
   const [saved, setSaved] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
-  const [tierMatId, setTierMatId] = useState("");
 
   useEffect(() => {
     window.api.settings.get().then((loaded) => {
@@ -159,41 +158,6 @@ export default function Settings() {
   const removeMaterial = (i: number) => {
     if (!s) return;
     setS({ ...s, materials: s.materials.filter((_, idx) => idx !== i) });
-  };
-
-  // === цена металла по толщине ===
-  const tierMaterial = s?.materials.find((m) => m.id === (tierMatId || s?.materials[0]?.id)) ?? null;
-  const tiers = tierMaterial?.priceTiers ?? [];
-
-  const setTiers = (next: { maxMm: number; pricePerTon: number }[]) => {
-    if (!s || !tierMaterial) return;
-    const materials = s.materials.map((m) =>
-      m.id === tierMaterial.id ? { ...m, priceTiers: next } : m,
-    );
-    setS({ ...s, materials });
-  };
-
-  const updTier = (i: number, patch: Partial<{ maxMm: number; pricePerTon: number }>) => {
-    const next = tiers.map((t, idx) =>
-      idx === i ? { ...t, ...patch, maxMm: idx === tiers.length - 1 ? Infinity : patch.maxMm ?? t.maxMm } : t,
-    );
-    setTiers(next);
-  };
-
-  const addTier = () => {
-    if (!s || !tierMaterial) return;
-    const price = tiers[tiers.length - 1]?.pricePerTon ?? tierMaterial.pricePerTon;
-    const middle = tiers.length ? tiers.slice(0, -1) : [];
-    setTiers([...middle, { maxMm: 0, pricePerTon: price }, { maxMm: Infinity, pricePerTon: price }]);
-  };
-
-  const removeTier = (i: number) => {
-    if (tiers.length <= 1) return;
-    const next = tiers.filter((_, idx) => idx !== i);
-    if (next.length && next[next.length - 1].maxMm !== Infinity) {
-      next[next.length - 1] = { ...next[next.length - 1], maxMm: Infinity };
-    }
-    setTiers(next);
   };
 
   const fmt = (x: number) => x.toLocaleString("ru-RU");
@@ -320,97 +284,136 @@ export default function Settings() {
       <div className="component-board">
         <span className="board-label">МАТЕРИАЛЫ И ЦЕНА МЕТАЛЛА</span>
         <small className="group-hint">
-          Влияет на строку «Металл»: вес × цена за тонну по толщине. Отход и раскладка — выше, в «Раскладке на листе».
+          Влияет на строку «Металл»: вес × цена ₽/т по толщине. Вес считается из DXF:
+          площадь × толщина × <b>плотность</b> — поэтому плотность обязательна для каждого материала.
+          Отход и раскладка — выше, в «Раскладке на листе».
         </small>
-        <table className="smeta-table coeff-table">
+        <table className="smeta-table materials-table">
           <thead>
             <tr>
-              <th>Название</th>
-              <th>Плотность, кг/м³</th>
-              <th>Базовая цена, ₽/т</th>
+              <th>Материал</th>
+              <th>Толщина до, мм</th>
+              <th>Цена, ₽/т</th>
               <th>Без цинка</th>
               <th></th>
             </tr>
           </thead>
           <tbody>
-            {s.materials.map((m, i) => (
-              <tr key={m.id}>
-                <td>
-                  <input value={m.name} onChange={(e) => updMaterial(i, { name: e.target.value })} />
-                </td>
-                <td>
-                  <input
-                    type="number"
-                    value={m.density}
-                    onChange={(e) => updMaterial(i, { density: num(e.target.value) })}
-                  />
-                </td>
-                <td>
-                  <input
-                    type="number"
-                    value={m.pricePerTon}
-                    onChange={(e) => updMaterial(i, { pricePerTon: num(e.target.value) })}
-                  />
-                </td>
-                <td>
-                  <button
-                    className={`checkbox ${m.noZinc ? "checked" : ""}`}
-                    onClick={() => updMaterial(i, { noZinc: !m.noZinc })}
-                    aria-label="Без цинкования"
-                  >
-                    {m.noZinc && <Icon name="check" size={13} />}
-                  </button>
-                </td>
-                <td>
-                  <button className="button ghost small" onClick={() => removeMaterial(i)}>
-                    <Icon name="close" size={14} />
-                  </button>
-                </td>
-              </tr>
-            ))}
+            {s.materials.map((m, mi) => {
+              const hasTiers = !!m.priceTiers?.length;
+              const rows = hasTiers ? m.priceTiers! : [{ maxMm: Infinity as number, pricePerTon: m.pricePerTon }];
+              const idxOf = s.materials.indexOf(m);
+              return rows.map((t, ti) => (
+                <tr key={m.id + "-" + ti}>
+                  {ti === 0 && (
+                    <td rowSpan={rows.length} className="mat-cell">
+                      <input
+                        value={m.name}
+                        onChange={(e) => updMaterial(idxOf, { name: e.target.value })}
+                      />
+                      <div className="density-field">
+                        <small>Плотность, кг/м³</small>
+                        <input
+                          type="number"
+                          value={m.density}
+                          onChange={(e) => updMaterial(idxOf, { density: num(e.target.value) })}
+                        />
+                      </div>
+                    </td>
+                  )}
+                  <td>
+                    {ti === rows.length - 1
+                      ? "выше"
+                      : hasTiers ? (
+                          <input
+                            type="number"
+                            value={t.maxMm === Infinity ? "" : t.maxMm}
+                            onChange={(e) => {
+                              const next = m.priceTiers!.map((x, xi) =>
+                                xi === ti ? { ...x, maxMm: num(e.target.value) } : x,
+                              );
+                              updMaterial(idxOf, { priceTiers: next });
+                            }}
+                          />
+                        )
+                      : "базовая"}
+                  </td>
+                  <td>
+                    {hasTiers ? (
+                      <input
+                        type="number"
+                        value={t.pricePerTon}
+                        onChange={(e) => {
+                          const next = m.priceTiers!.map((x, xi) =>
+                            xi === ti ? { ...x, pricePerTon: num(e.target.value) } : x,
+                          );
+                          updMaterial(idxOf, { priceTiers: next });
+                        }}
+                      />
+                    ) : (
+                      <input
+                        type="number"
+                        value={m.pricePerTon}
+                        onChange={(e) => updMaterial(idxOf, { pricePerTon: num(e.target.value) })}
+                      />
+                    )}
+                  </td>
+                  {ti === 0 && (
+                    <td rowSpan={rows.length}>
+                      <button
+                        className={`checkbox ${m.noZinc ? "checked" : ""}`}
+                        onClick={() => updMaterial(idxOf, { noZinc: !m.noZinc })}
+                        aria-label="Без цинкования"
+                      >
+                        {m.noZinc && <Icon name="check" size={13} />}
+                      </button>
+                    </td>
+                  )}
+                  <td className="mat-actions">
+                    {ti === rows.length - 1 && (
+                      <button
+                        className="button ghost small"
+                        title="Добавить диапазон цен по толщине"
+                        onClick={() =>
+                          updMaterial(idxOf, {
+                            priceTiers: [
+                              ...(m.priceTiers ?? []),
+                              { maxMm: 0, pricePerTon: m.pricePerTon },
+                              { maxMm: Infinity, pricePerTon: m.pricePerTon },
+                            ],
+                          })
+                        }
+                      >
+                        <Icon name="plus" size={14} />
+                      </button>
+                    )}
+                    {ti === rows.length - 1 && hasTiers && m.priceTiers!.length > 1 && (
+                      <button
+                        className="button ghost small"
+                        title="Убрать последний диапазон"
+                        onClick={() => {
+                          const next = m.priceTiers!.slice(0, -1);
+                          next[next.length - 1] = { ...next[next.length - 1], maxMm: Infinity };
+                          updMaterial(idxOf, { priceTiers: next });
+                        }}
+                      >
+                        −
+                      </button>
+                    )}
+                    {ti === 0 && (
+                      <button className="button ghost small" onClick={() => removeMaterial(idxOf)}>
+                        <Icon name="close" size={14} />
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ));
+            })}
           </tbody>
         </table>
         <button className="button secondary small" onClick={addMaterial}>
           <Icon name="plus" size={14} /> Добавить материал
         </button>
-
-        <div className="field-demo">
-          <label>Цена металла по толщине — материал</label>
-          <div className="select-field">
-            <select value={tierMatId || s.materials[0]?.id || ""} onChange={(e) => setTierMatId(e.target.value)}>
-              {s.materials.map((m) => (
-                <option key={m.id} value={m.id}>{m.name}</option>
-              ))}
-            </select>
-            <Icon name="chevron" size={16} />
-          </div>
-        </div>
-        {tierMaterial && (
-          <>
-            <TierTable
-              rows={tiers as unknown as Record<string, unknown>[]}
-              firstHeader="Толщина до, мм"
-              secondHeader="Металл, ₽/т"
-              firstKey="maxMm"
-              secondKey="pricePerTon"
-              onChange={(i, v) => updTier(i, { pricePerTon: v })}
-            />
-            <div className="smeta-actions">
-              <button className="button secondary small" onClick={addTier}>
-                <Icon name="plus" size={14} /> Добавить диапазон
-              </button>
-              {tiers.length > 1 && (
-                <button className="button ghost small" onClick={() => removeTier(tiers.length - 2)}>
-                  Убрать последний диапазон
-                </button>
-              )}
-            </div>
-            <small>
-              Если таблица пуста — используется базовая цена материала. Последняя строка всегда «выше».
-              Базовая цена материала: {fmt(tierMaterial.pricePerTon)} ₽/т.
-            </small>
-          </>
-        )}
       </div>
 
       <div className="component-board save-bar">

@@ -1278,6 +1278,14 @@ footer > span {
 .save-bar { display: flex; align-items: center; gap: 12px; }
 .history-search { max-width: 360px; margin-bottom: 16px; }
 .field-demo.wide { grid-column: 1 / -1; }
+.materials-table .mat-cell { vertical-align: top; }
+.materials-table .mat-cell input { margin-bottom: 6px; }
+.density-field { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.density-field small { font-size: 11px; color: #69746E; }
+.density-field input { width: 110px !important; }
+.mat-actions { white-space: nowrap; text-align: right !important; }
+.mat-actions .button { margin-left: 4px; }
+
 /* ===== Настройки: компактные группы ===== */
 .settings-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
 .tariff-group { border: 1px solid rgba(105,116,110,0.3); border-radius: 8px; padding: 12px 14px; background: rgba(105,116,110,0.06); }
