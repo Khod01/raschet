@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createSchema, getSettings, saveSettings, listHistory, saveCalculation, updateCalculation, deleteCalculation, type Db, KEY_MASK } from "../src/core/store";
+import { createSchema, getSettings, saveSettings, listHistory, saveCalculation, updateCalculation, deleteCalculation, DEFAULT_MODEL, type Db, KEY_MASK } from "../src/core/store";
 import { materialPrice } from "../src/core/calc";
 import { defaultTariffs, defaultMaterials } from "../src/core/defaults";
 
@@ -21,7 +21,7 @@ describe("settings", () => {
   it("дефолтные настройки при первом запуске", () => {
     const s = getSettings(db);
     expect(s.apiKey).toBe("");
-    expect(s.model).toBe("gpt-6-luna");
+    expect(s.model).toBe(DEFAULT_MODEL);
     expect(s.tariffs).toEqual(defaultTariffs());
     expect(s.materials).toEqual(defaultMaterials());
   });
@@ -50,7 +50,7 @@ describe("settings", () => {
   it("старые коэффициенты конвертируются в прямые цены (резка 35×0.8=28 ₽/м)", () => {
     saveSettings(db, {
       apiKey: "",
-      model: "gpt-6-luna",
+      model: DEFAULT_MODEL,
       tariffs: {
         wasteRate: 0.15,
         cutPerMeter: 35,
@@ -135,17 +135,17 @@ describe("settings", () => {
     expect(s5.tariffs.cutPriceTiers.some((t) => !Number.isFinite(t.maxMm) && t.maxMm !== Infinity)).toBe(false);
     expect(s5.tariffs.cutPriceTiers[s5.tariffs.cutPriceTiers.length - 1].maxMm).toBe(Infinity);
   });
-  it("устаревшая модель (недоступна в регионе) мигрирует на gpt-6-luna", () => {
+  it("устаревшая модель мигрирует на дефолтную", () => {
     const s = getSettings(db);
     s.model = "subq-savant-1.4-free";
     saveSettings(db, s);
-    expect(getSettings(db).model).toBe("gpt-6-luna");
+    expect(getSettings(db).model).toBe(DEFAULT_MODEL);
   });
   it("модель зафиксирована: попытка сохранить другую игнорируется", () => {
     const s = getSettings(db);
     s.model = "glm-5.3-flash";
     saveSettings(db, s);
-    expect(getSettings(db).model).toBe("gpt-6-luna");
+    expect(getSettings(db).model).toBe(DEFAULT_MODEL);
   });
 });
 

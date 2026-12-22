@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import { addPriceTier, insertBeforeLast, materialPrice, nextThreshold, removeRow } from "../core/calc";
 import type { Material, Tariffs } from "../core/types";
-import type { Settings } from "../core/store";
+import { DEFAULT_MODEL, type Settings } from "../core/store";
 import { defaultTariffs } from "../core/defaults";
 
 const num = (v: string) => (Number.isFinite(parseFloat(v.replace(",", "."))) ? parseFloat(v.replace(",", ".")) : 0);
@@ -274,8 +274,8 @@ export default function Settings() {
           </div>
           <div className="field-demo wide">
             <label>Модель</label>
-            <div className="text-field"><input value="gpt-6-luna" disabled /></div>
-            <small>Модель фиксируется разработчиком — выбрана лучшая по чтению чертежей и цене.</small>
+            <div className="text-field"><input value={DEFAULT_MODEL} disabled /></div>
+            <small>Модель фиксируется разработчиком — бесплатная DeepSeek, читает чертежи.</small>
           </div>
         </div>
         <div className="smeta-actions">

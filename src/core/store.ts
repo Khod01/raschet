@@ -24,8 +24,8 @@ function normalizeTiers<T>(arr: T[], key: keyof T): T[] {
   return clean;
 }
 
-/** Модель ИИ по умолчанию (дешёвая, доступна в регионе, читает чертежи) */
-export const DEFAULT_MODEL = "gpt-6-luna";
+/** Модель ИИ по умолчанию (бесплатная, доступна в регионе, читает чертежи) */
+export const DEFAULT_MODEL = "deepseek-v4.1-flash";
 
 /** Хранилище — JSON-файл в userData (без нативных модулей, проще сборка .exe) */
 export type Db = string;
