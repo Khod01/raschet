@@ -1,5 +1,8 @@
 import type { Material, Tariffs } from "./types";
 
+/** Модель ИИ по умолчанию (бесплатная, доступна в регионе, читает чертежи) */
+export const DEFAULT_MODEL = "deepseek-v4.1-flash";
+
 /** Дефолтные тарифы — рыночные ориентиры (декабрь 2026), редактируются в настройках */
 export function defaultTariffs(): Tariffs {
   return {

@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Material, Tariffs } from "./types";
-import { defaultTariffs, defaultMaterials, defaultSheet } from "./defaults";
+import { defaultTariffs, defaultMaterials, defaultSheet, DEFAULT_MODEL } from "./defaults";
+
+// реэкспорт для обратной совместимости (тесты, экран настроек)
+export { DEFAULT_MODEL };
 import { encryptSecret, decryptSecret } from "./crypto";
 
 /** Маска ключа, которую видит интерфейс вместо реального ключа */
@@ -23,9 +26,6 @@ function normalizeTiers<T>(arr: T[], key: keyof T): T[] {
   }
   return clean;
 }
-
-/** Модель ИИ по умолчанию (бесплатная, доступна в регионе, читает чертежи) */
-export const DEFAULT_MODEL = "deepseek-v4.1-flash";
 
 /** Хранилище — JSON-файл в userData (без нативных модулей, проще сборка .exe) */
 export type Db = string;
@@ -143,6 +143,7 @@ export function saveSettings(db: Db, s: Settings): void {
       : s;
   const out: Settings = {
     ...stored,
+    model: DEFAULT_MODEL,
     apiKey: stored.apiKey ? encryptSecret(stored.apiKey) : "",
   };
   const store = load(db);
