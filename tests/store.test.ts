@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSchema, getSettings, saveSettings, listHistory, saveCalculation, updateCalculation, deleteCalculation, DEFAULT_MODEL, type Db, KEY_MASK } from "../src/core/store";
-import { materialPrice } from "../src/core/calc";
+import { materialPrice, gapFor, weldPrice, bendPrice, cutPrice } from "../src/core/calc";
 import { defaultTariffs, defaultMaterials } from "../src/core/defaults";
 
 let dir: string;
@@ -43,11 +43,71 @@ describe("settings", () => {
       sheet: { w: 1000, h: 2000, kerf: 3 },
     } as never);
     const s = getSettings(db);
+    const d = defaultTariffs();
     expect(s.tariffs.pierceEach).toBe(10);
-    expect(s.tariffs.gapByThickness).toHaveLength(4);
+    expect(s.tariffs.gapByThickness).toEqual(d.gapByThickness);
+    expect(s.tariffs.gapByThickness).toHaveLength(12);
+    // плоские цены сохранены: резка 35 ₽/м и сварка 800 ₽/м для всех толщин/катетов
+    expect(s.tariffs.cutPriceTiers).toHaveLength(12);
+    expect(s.tariffs.cutPriceTiers.every((r) => r.pricePerMeter === 35)).toBe(true);
+    expect(s.tariffs.weldPriceTiers).toHaveLength(6);
+    expect(s.tariffs.weldPriceTiers.every((r) => r.pricePerMeter === 800)).toBe(true);
+    // гибка не менялась (bendEach = дефолт 40) → новая дефолтная таблица по толщинам
+    expect(s.tariffs.bendPriceTiers).toEqual(d.bendPriceTiers);
     expect(s.sheet.w).toBe(1000);
   });
-  it("старые коэффициенты конвертируются в прямые цены (резка 35×0.8=28 ₽/м)", () => {
+  it("старые пользовательские плоские цены (bendEach, cutPerMeter, weldPerMeter) не теряются при миграции", () => {
+    saveSettings(db, {
+      apiKey: "",
+      model: DEFAULT_MODEL,
+      tariffs: {
+        wasteRate: 0.2,
+        cutPerMeter: 50,
+        bendEach: 55,
+        weldPerMeter: 900,
+        zincPerTon: 36000,
+        markupPct: 5,
+      } as never,
+      materials: [],
+      sheet: { w: 1250, h: 2500, kerf: 3 },
+    } as never);
+    const s = getSettings(db);
+    expect(cutPrice(s.tariffs, 1)).toBe(50);
+    expect(cutPrice(s.tariffs, 10)).toBe(50);
+    expect(cutPrice(s.tariffs, 20)).toBe(50);
+    expect(bendPrice(s.tariffs, 2)).toBe(55);
+    expect(bendPrice(s.tariffs, 3)).toBe(55);
+    expect(bendPrice(s.tariffs, 16)).toBe(55);
+    expect(weldPrice(s.tariffs, 3)).toBe(900);
+    expect(weldPrice(s.tariffs, 6)).toBe(900);
+    expect(s.tariffs.wasteRate).toBe(0.2);
+    expect(s.tariffs.markupPct).toBe(5);
+  });
+  it("отрицательные/битые старые плоские цены не засеваются — берутся дефолты", () => {
+    saveSettings(db, {
+      apiKey: "",
+      model: DEFAULT_MODEL,
+      tariffs: {
+        wasteRate: 0.15,
+        cutPerMeter: -5,
+        bendEach: -2,
+        weldPerMeter: null as unknown as number,
+        zincPerTon: 36000,
+        markupPct: 0,
+      } as never,
+      materials: [],
+      sheet: { w: 1250, h: 2500, kerf: 3 },
+    } as never);
+    const s = getSettings(db);
+    const d = defaultTariffs();
+    expect(cutPrice(s.tariffs, 3)).toBe(35);
+    expect(weldPrice(s.tariffs, 4)).toBe(800);
+    expect(bendPrice(s.tariffs, 3)).toBe(40);
+    expect(bendPrice(s.tariffs, 8)).toBe(90);
+    expect(s.tariffs.cutPriceTiers).toEqual(d.cutPriceTiers);
+    expect(s.tariffs.weldPriceTiers).toEqual(d.weldPriceTiers);
+  });
+  it("старые коэффициенты конвертируются в прямые цены для конкретных толщин (резка 35×0.8=28 ₽/м)", () => {
     saveSettings(db, {
       apiKey: "",
       model: DEFAULT_MODEL,
@@ -71,14 +131,104 @@ describe("settings", () => {
       sheet: { w: 1250, h: 2500, kerf: 3 },
     } as never);
     const s = getSettings(db);
-    expect(s.tariffs.cutPriceTiers).toEqual([
-      { maxMm: 2, pricePerMeter: 28 },
-      { maxMm: Infinity, pricePerMeter: 70 },
-    ]);
+    expect(s.tariffs.cutPriceTiers).toHaveLength(12);
+    expect(s.tariffs.cutPriceTiers.filter((r) => r.thicknessMm <= 2).map((r) => r.pricePerMeter)).toEqual([28, 28, 28]);
+    expect(s.tariffs.cutPriceTiers.filter((r) => r.thicknessMm > 2).every((r) => r.pricePerMeter === 70)).toBe(true);
     expect(s.tariffs.weldPriceTiers).toEqual([
       { legMm: 3, pricePerMeter: 640 },
-      { legMm: Infinity, pricePerMeter: 1360 },
+      { legMm: 4, pricePerMeter: 1360 },
+      { legMm: 5, pricePerMeter: 1360 },
+      { legMm: 6, pricePerMeter: 1360 },
+      { legMm: 8, pricePerMeter: 1360 },
+      { legMm: 10, pricePerMeter: 1360 },
     ]);
+  });
+  it("старые диапазоны «до/свыше» (как в raschet.json) конвертируются в конкретные толщины с сохранением цен", () => {
+    saveSettings(db, {
+      apiKey: "",
+      model: DEFAULT_MODEL,
+      tariffs: {
+        wasteRate: 0.15,
+        cutPerMeter: 35,
+        bendEach: 40,
+        weldPerMeter: 800,
+        zincPerTon: 36000,
+        markupPct: 0,
+        pierceEach: 10,
+        gapByThickness: [
+          { maxMm: 2, gapMm: 3 },
+          { maxMm: 6, gapMm: 5 },
+          { maxMm: 12, gapMm: 6 },
+          { maxMm: null, gapMm: 8 }, // Infinity в JSON стал null
+        ],
+        cutPriceTiers: [
+          { maxMm: 2, pricePerMeter: 28 },
+          { maxMm: 6, pricePerMeter: 35 },
+          { maxMm: 12, pricePerMeter: 49 },
+          { maxMm: null, pricePerMeter: 70 },
+        ],
+        weldPriceTiers: [
+          { legMm: 3, pricePerMeter: 640 },
+          { legMm: 4, pricePerMeter: 800 },
+          { legMm: 5, pricePerMeter: 1040 },
+          { legMm: null, pricePerMeter: 1360 },
+        ],
+      } as never,
+      materials: [
+        {
+          id: "st3",
+          name: "Ст3",
+          density: 7850,
+          pricePerTon: 75000,
+          priceTiers: [
+            { maxMm: 2, pricePerTon: 80000 },
+            { maxMm: 4, pricePerTon: 75000 },
+            { maxMm: 8, pricePerTon: 72000 },
+            { maxMm: null, pricePerTon: 70000 },
+          ],
+          noZinc: false,
+        },
+        {
+          id: "alu",
+          name: "Алюминий",
+          density: 2700,
+          pricePerTon: 320000,
+          priceTiers: [{ maxMm: null, pricePerTon: 320000 }],
+          noZinc: true,
+        },
+      ],
+      sheet: { w: 1250, h: 2500, kerf: 3 },
+    } as never);
+    const s = getSettings(db);
+    // старых полей maxMm/Infinity больше нет
+    expect(JSON.stringify(s.tariffs)).not.toContain("maxMm");
+    expect(JSON.stringify(s.materials)).not.toContain("maxMm");
+    // цены резки сохранились для стандартных толщин: ≤2 → 28, 3–6 → 35, 8–12 → 49, 16–20 → 70
+    const cut = (mm: number) => s.tariffs.cutPriceTiers.find((r) => r.thicknessMm === mm)!.pricePerMeter;
+    expect([cut(1), cut(1.5), cut(2), cut(3), cut(6), cut(8), cut(12), cut(16), cut(20)]).toEqual([
+      28, 28, 28, 35, 35, 49, 49, 70, 70,
+    ]);
+    // зазор: ≤2 → 3, 3–6 → 5, 8–12 → 6, 16–20 → 8
+    expect([gapFor(s.tariffs, 2), gapFor(s.tariffs, 3), gapFor(s.tariffs, 6), gapFor(s.tariffs, 8), gapFor(s.tariffs, 16)]).toEqual([
+      3, 5, 5, 6, 8,
+    ]);
+    // сварка: 3 → 640, 4 → 800, 5 → 1040, 6+ → 1360
+    expect([weldPrice(s.tariffs, 3), weldPrice(s.tariffs, 4), weldPrice(s.tariffs, 5), weldPrice(s.tariffs, 6), weldPrice(s.tariffs, 10)]).toEqual([
+      640, 800, 1040, 1360, 1360,
+    ]);
+    // гибка: старых настроек не было — дефолтная таблица по толщинам
+    expect(bendPrice(s.tariffs, 3)).toBe(40);
+    expect(bendPrice(s.tariffs, 8)).toBe(90);
+    // материал: старые диапазоны → конкретные толщины
+    expect(materialPrice(s.materials[0], 2)).toBe(80000);
+    expect(materialPrice(s.materials[0], 3)).toBe(75000);
+    expect(materialPrice(s.materials[0], 5)).toBe(72000);
+    expect(materialPrice(s.materials[0], 8)).toBe(72000);
+    expect(materialPrice(s.materials[0], 10)).toBe(70000);
+    expect(materialPrice(s.materials[0], 16)).toBe(70000);
+    // материал с одной ценой «любая толщина» не получает лишнюю таблицу из 12 одинаковых строк
+    expect(s.materials[1].priceTiers).toBeUndefined();
+    expect(materialPrice(s.materials[1], 5)).toBe(320000);
   });
   it("ключ шифруется в файле и не читается глазами", () => {
     const s = getSettings(db);
@@ -98,42 +248,68 @@ describe("settings", () => {
     saveSettings(db, masked);
     expect(getSettings(db).apiKey).toBe("oc_sk_realkey9876");
   });
-  it("Infinity в priceTiers материалов переживает сохранение и перезапуск", () => {
+  it("новый формат таблиц: цены по толщинам переживают сохранение и перезапуск", () => {
     const s = getSettings(db);
     s.materials[0].priceTiers = [
-      { maxMm: 8, pricePerTon: 72000 },
-      { maxMm: Infinity, pricePerTon: 70000 },
+      { thicknessMm: 2, pricePerTon: 80000 },
+      { thicknessMm: 8, pricePerTon: 72000 },
+      { thicknessMm: 12, pricePerTon: 70000 },
     ];
+    s.tariffs.cutPriceTiers = [
+      { thicknessMm: 2, pricePerMeter: 28 },
+      { thicknessMm: 10, pricePerMeter: 49 },
+    ];
+    s.tariffs.bendPriceTiers = [
+      { thicknessMm: 2, priceEach: 30 },
+      { thicknessMm: 6, priceEach: 70 },
+    ];
+    s.tariffs.weldPriceTiers = [{ legMm: 4, pricePerMeter: 850 }];
     saveSettings(db, s);
-    // перечитали после «перезапуска» — последний диапазон должен остаться «выше»
     const s2 = getSettings(db);
-    expect(s2.materials[0].priceTiers![1].maxMm).toBe(Infinity);
-    // 10 мм > 8 → цена из последнего диапазона 70 000, а не базовая 75 000
-    expect(materialPrice(s2.materials[0], 10)).toBe(70000);
+    expect(s2.materials[0].priceTiers).toEqual([
+      { thicknessMm: 2, pricePerTon: 80000 },
+      { thicknessMm: 8, pricePerTon: 72000 },
+      { thicknessMm: 12, pricePerTon: 70000 },
+    ]);
+    expect(materialPrice(s2.materials[0], 12)).toBe(70000);
+    expect(materialPrice(s2.materials[0], 9)).toBe(72000); // ближе к 8, чем к 12
+    expect(cutPrice(s2.tariffs, 10)).toBe(49);
+    expect(bendPrice(s2.tariffs, 6)).toBe(70);
+    expect(weldPrice(s2.tariffs, 4)).toBe(850);
+    const raw = readFileSync(db, "utf8");
+    expect(raw).not.toContain("Infinity");
+    expect(raw).not.toContain("maxMm");
   });
-  it("в файле настроек нет старых ключей коэффициентов и битых порогов в середине", () => {
+  it("в файле настроек нет старых ключей коэффициентов; битые строки таблиц выбрасываются и сортируются", () => {
     const s = getSettings(db);
     s.materials[0].priceTiers = [
-      { maxMm: 8, pricePerTon: 72000 },
-      { maxMm: Infinity, pricePerTon: 70000 },
+      { thicknessMm: 8, pricePerTon: 72000 },
+      { thicknessMm: 2, pricePerTon: 80000 },
     ];
     saveSettings(db, s);
     const raw = readFileSync(db, "utf8");
     expect(raw).not.toContain("cutThicknessK");
     expect(raw).not.toContain("weldLegK");
-    // битый порог в середине (null из JSON) выбрасывается нормализацией
     const s3 = getSettings(db);
+    // битая строка (null из JSON) выбрасывается нормализацией, дубли убираются, порядок — по возрастанию толщины
     s3.tariffs.cutPriceTiers = [
-      { maxMm: 2, pricePerMeter: 28 },
-      { maxMm: null as unknown as number, pricePerMeter: 60 },
-      { maxMm: Infinity, pricePerMeter: 70 },
+      { thicknessMm: 6, pricePerMeter: 35 },
+      { thicknessMm: null as unknown as number, pricePerMeter: 60 },
+      { thicknessMm: 2, pricePerMeter: 28 },
+      { thicknessMm: 4, pricePerMeter: null as unknown as number },
+      { thicknessMm: 5, pricePerMeter: -10 },
+      { thicknessMm: 6, pricePerMeter: 99 },
     ];
-    // нормализация на чтении выбрасывает средний битый порог
-    // сохраняем через полный цикл: load → migrate → normalize отбрасывает null-порог
     saveSettings(db, s3);
     const s5 = getSettings(db);
-    expect(s5.tariffs.cutPriceTiers.some((t) => !Number.isFinite(t.maxMm) && t.maxMm !== Infinity)).toBe(false);
-    expect(s5.tariffs.cutPriceTiers[s5.tariffs.cutPriceTiers.length - 1].maxMm).toBe(Infinity);
+    expect(s5.tariffs.cutPriceTiers).toEqual([
+      { thicknessMm: 2, pricePerMeter: 28 },
+      { thicknessMm: 6, pricePerMeter: 35 },
+    ]);
+    expect(s5.materials[0].priceTiers).toEqual([
+      { thicknessMm: 2, pricePerTon: 80000 },
+      { thicknessMm: 8, pricePerTon: 72000 },
+    ]);
   });
   it("устаревшая модель мигрирует на дефолтную", () => {
     const s = getSettings(db);

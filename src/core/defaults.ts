@@ -3,7 +3,10 @@ import type { Material, Tariffs } from "./types";
 /** Модель ИИ по умолчанию (быстрая, точно читает чертежи) */
 export const DEFAULT_MODEL = "gpt-6-luna";
 
-/** Дефолтные тарифы — рыночные ориентиры (декабрь 2026), редактируются в настройках */
+/**
+ * Дефолтные тарифы — рыночные ориентиры (декабрь 2026), редактируются в настройках.
+ * Цены заданы для конкретных толщин (мм) и катетов (мм) — без диапазонов «до»/«свыше».
+ */
 export function defaultTariffs(): Tariffs {
   return {
     wasteRate: 0.15,
@@ -12,24 +15,54 @@ export function defaultTariffs(): Tariffs {
     markupPct: 0,
     pierceEach: 10,
     gapByThickness: [
-      { maxMm: 2, gapMm: 3 },
-      { maxMm: 6, gapMm: 5 },
-      { maxMm: 12, gapMm: 6 },
-      { maxMm: Infinity, gapMm: 8 },
+      { thicknessMm: 1, gapMm: 3 },
+      { thicknessMm: 1.5, gapMm: 3 },
+      { thicknessMm: 2, gapMm: 3 },
+      { thicknessMm: 3, gapMm: 5 },
+      { thicknessMm: 4, gapMm: 5 },
+      { thicknessMm: 5, gapMm: 5 },
+      { thicknessMm: 6, gapMm: 5 },
+      { thicknessMm: 8, gapMm: 6 },
+      { thicknessMm: 10, gapMm: 6 },
+      { thicknessMm: 12, gapMm: 6 },
+      { thicknessMm: 16, gapMm: 8 },
+      { thicknessMm: 20, gapMm: 8 },
     ],
     cutPerMeter: 35,
     cutPriceTiers: [
-      { maxMm: 2, pricePerMeter: 28 },
-      { maxMm: 6, pricePerMeter: 35 },
-      { maxMm: 12, pricePerMeter: 49 },
-      { maxMm: Infinity, pricePerMeter: 70 },
+      { thicknessMm: 1, pricePerMeter: 28 },
+      { thicknessMm: 1.5, pricePerMeter: 28 },
+      { thicknessMm: 2, pricePerMeter: 28 },
+      { thicknessMm: 3, pricePerMeter: 35 },
+      { thicknessMm: 4, pricePerMeter: 35 },
+      { thicknessMm: 5, pricePerMeter: 35 },
+      { thicknessMm: 6, pricePerMeter: 35 },
+      { thicknessMm: 8, pricePerMeter: 49 },
+      { thicknessMm: 10, pricePerMeter: 49 },
+      { thicknessMm: 12, pricePerMeter: 49 },
+      { thicknessMm: 16, pricePerMeter: 70 },
+      { thicknessMm: 20, pricePerMeter: 70 },
+    ],
+    bendPriceTiers: [
+      { thicknessMm: 1, priceEach: 25 },
+      { thicknessMm: 1.5, priceEach: 28 },
+      { thicknessMm: 2, priceEach: 30 },
+      { thicknessMm: 3, priceEach: 40 },
+      { thicknessMm: 4, priceEach: 50 },
+      { thicknessMm: 5, priceEach: 60 },
+      { thicknessMm: 6, priceEach: 70 },
+      { thicknessMm: 8, priceEach: 90 },
+      { thicknessMm: 10, priceEach: 120 },
+      { thicknessMm: 12, priceEach: 150 },
+      { thicknessMm: 16, priceEach: 200 },
+      { thicknessMm: 20, priceEach: 260 },
     ],
     weldPerMeter: 800,
     weldPriceTiers: [
       { legMm: 3, pricePerMeter: 640 },
       { legMm: 4, pricePerMeter: 800 },
       { legMm: 5, pricePerMeter: 1040 },
-      { legMm: Infinity, pricePerMeter: 1360 },
+      { legMm: 6, pricePerMeter: 1360 },
     ],
   };
 }
@@ -42,10 +75,18 @@ export function defaultMaterials(): Material[] {
       density: 7850,
       pricePerTon: 75000,
       priceTiers: [
-        { maxMm: 2, pricePerTon: 80000 },
-        { maxMm: 4, pricePerTon: 75000 },
-        { maxMm: 8, pricePerTon: 72000 },
-        { maxMm: Infinity, pricePerTon: 70000 },
+        { thicknessMm: 1, pricePerTon: 80000 },
+        { thicknessMm: 1.5, pricePerTon: 80000 },
+        { thicknessMm: 2, pricePerTon: 80000 },
+        { thicknessMm: 3, pricePerTon: 75000 },
+        { thicknessMm: 4, pricePerTon: 75000 },
+        { thicknessMm: 5, pricePerTon: 72000 },
+        { thicknessMm: 6, pricePerTon: 72000 },
+        { thicknessMm: 8, pricePerTon: 72000 },
+        { thicknessMm: 10, pricePerTon: 70000 },
+        { thicknessMm: 12, pricePerTon: 70000 },
+        { thicknessMm: 16, pricePerTon: 70000 },
+        { thicknessMm: 20, pricePerTon: 70000 },
       ],
       noZinc: false,
     },

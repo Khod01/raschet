@@ -1,5 +1,19 @@
 import { describe, it, expect } from "vitest";
-import { addPriceTier, computeSmeta, insertBeforeLast, nestOnSheet, nextThreshold, removeRow, validateInput } from "../src/core/calc";
+import {
+  addPriceTier,
+  addTierRow,
+  bendPrice,
+  computeSmeta,
+  cutPrice,
+  gapFor,
+  lookupByKey,
+  materialPrice,
+  nestOnSheet,
+  nextRowValue,
+  removeTierRow,
+  validateInput,
+  weldPrice,
+} from "../src/core/calc";
 import type { Material, OperationKey, SmetaInput, Tariffs } from "../src/core/types";
 
 const steel: Material = {
@@ -9,10 +23,18 @@ const steel: Material = {
   pricePerTon: 75000,
   noZinc: false,
   priceTiers: [
-    { maxMm: 2, pricePerTon: 80000 },
-    { maxMm: 4, pricePerTon: 75000 },
-    { maxMm: 8, pricePerTon: 72000 },
-    { maxMm: Infinity, pricePerTon: 70000 },
+    { thicknessMm: 1, pricePerTon: 80000 },
+    { thicknessMm: 1.5, pricePerTon: 80000 },
+    { thicknessMm: 2, pricePerTon: 80000 },
+    { thicknessMm: 3, pricePerTon: 75000 },
+    { thicknessMm: 4, pricePerTon: 75000 },
+    { thicknessMm: 5, pricePerTon: 72000 },
+    { thicknessMm: 6, pricePerTon: 72000 },
+    { thicknessMm: 8, pricePerTon: 72000 },
+    { thicknessMm: 10, pricePerTon: 70000 },
+    { thicknessMm: 12, pricePerTon: 70000 },
+    { thicknessMm: 16, pricePerTon: 70000 },
+    { thicknessMm: 20, pricePerTon: 70000 },
   ],
 };
 const inox: Material = { id: "inox", name: "Нержавейка", density: 7900, pricePerTon: 260000, noZinc: true };
@@ -25,23 +47,53 @@ const baseTariffs: Tariffs = {
   markupPct: 0,
   pierceEach: 10,
   gapByThickness: [
-    { maxMm: 2, gapMm: 3 },
-    { maxMm: 6, gapMm: 5 },
-    { maxMm: 12, gapMm: 6 },
-    { maxMm: Infinity, gapMm: 8 },
+    { thicknessMm: 1, gapMm: 3 },
+    { thicknessMm: 1.5, gapMm: 3 },
+    { thicknessMm: 2, gapMm: 3 },
+    { thicknessMm: 3, gapMm: 5 },
+    { thicknessMm: 4, gapMm: 5 },
+    { thicknessMm: 5, gapMm: 5 },
+    { thicknessMm: 6, gapMm: 5 },
+    { thicknessMm: 8, gapMm: 6 },
+    { thicknessMm: 10, gapMm: 6 },
+    { thicknessMm: 12, gapMm: 6 },
+    { thicknessMm: 16, gapMm: 8 },
+    { thicknessMm: 20, gapMm: 8 },
   ],
   cutPerMeter: 35,
   cutPriceTiers: [
-    { maxMm: 2, pricePerMeter: 28 },
-    { maxMm: 6, pricePerMeter: 35 },
-    { maxMm: 12, pricePerMeter: 49 },
-    { maxMm: Infinity, pricePerMeter: 70 },
+    { thicknessMm: 1, pricePerMeter: 28 },
+    { thicknessMm: 1.5, pricePerMeter: 28 },
+    { thicknessMm: 2, pricePerMeter: 28 },
+    { thicknessMm: 3, pricePerMeter: 35 },
+    { thicknessMm: 4, pricePerMeter: 35 },
+    { thicknessMm: 5, pricePerMeter: 35 },
+    { thicknessMm: 6, pricePerMeter: 35 },
+    { thicknessMm: 8, pricePerMeter: 49 },
+    { thicknessMm: 10, pricePerMeter: 49 },
+    { thicknessMm: 12, pricePerMeter: 49 },
+    { thicknessMm: 16, pricePerMeter: 70 },
+    { thicknessMm: 20, pricePerMeter: 70 },
+  ],
+  bendPriceTiers: [
+    { thicknessMm: 1, priceEach: 25 },
+    { thicknessMm: 1.5, priceEach: 28 },
+    { thicknessMm: 2, priceEach: 30 },
+    { thicknessMm: 3, priceEach: 40 },
+    { thicknessMm: 4, priceEach: 50 },
+    { thicknessMm: 5, priceEach: 60 },
+    { thicknessMm: 6, priceEach: 70 },
+    { thicknessMm: 8, priceEach: 90 },
+    { thicknessMm: 10, priceEach: 120 },
+    { thicknessMm: 12, priceEach: 150 },
+    { thicknessMm: 16, priceEach: 200 },
+    { thicknessMm: 20, priceEach: 260 },
   ],
   weldPriceTiers: [
     { legMm: 3, pricePerMeter: 640 },
     { legMm: 4, pricePerMeter: 800 },
     { legMm: 5, pricePerMeter: 1040 },
-    { legMm: Infinity, pricePerMeter: 1360 },
+    { legMm: 6, pricePerMeter: 1360 },
   ],
 };
 
@@ -149,7 +201,7 @@ describe("новые функции", () => {
     expect(r.rows.find((x) => x.key === "weld")!.amount).toBeCloseTo(0.4 * 1040, 2);
   });
 
-  it("цена металла берётся из таблицы толщин: 10 мм → 70 000 ₽/т (диапазон «выше 8»)", () => {
+  it("цена металла берётся из таблицы толщин: 10 мм → 70 000 ₽/т", () => {
     const r = computeSmeta({ ...baseInput, thicknessMm: 10 }, baseTariffs, 0);
     // вес при 10 мм: 0.49 × 0.010 × 7850 = 38.465 кг → ×70 ₽/кг × 1.15
     expect(r.rows.find((x) => x.key === "metal")!.amount).toBeCloseTo(3096.43, 1);
@@ -182,60 +234,110 @@ describe("новые функции", () => {
     expect(r.rows.find((x) => x.key === "metal")!.amount).toBeCloseTo(5519.53125 / 4, 2);
   });
 
-  it("addPriceTier: новый диапазон всегда перед «выше», порог = предыдущий + 1", () => {
-    const added = addPriceTier([{ maxMm: 8, pricePerTon: 72000 }, { maxMm: Infinity, pricePerTon: 70000 }], 75000);
+  it("цена гибки зависит от толщины: 3 мм → 40 ₽/гиб, 8 мм → 90 ₽/гиб", () => {
+    const r3 = computeSmeta(baseInput, baseTariffs, 0);
+    expect(r3.rows.find((x) => x.key === "bend")!.amount).toBeCloseTo(2 * 40, 2);
+    const r8 = computeSmeta({ ...baseInput, thicknessMm: 8 }, baseTariffs, 0);
+    expect(r8.rows.find((x) => x.key === "bend")!.amount).toBeCloseTo(2 * 90, 2);
+  });
+
+  it("чем толще металл, тем дороже гибка (дефолтная таблица монотонна)", () => {
+    const prices = baseTariffs.bendPriceTiers.map((t) => t.priceEach);
+    for (let i = 1; i < prices.length; i++) expect(prices[i]).toBeGreaterThan(prices[i - 1]);
+  });
+
+  it("толщины нет в таблице — берётся ближайшая, при равенстве — более толстая", () => {
+    // 2,2 мм — ближе к 2 (30 ₽), 2,5 мм — равноудалено от 2 и 3 → 3 (40 ₽), 7 мм — равноудалено от 6 и 8 → 8 (90 ₽)
+    expect(bendPrice(baseTariffs, 2.2)).toBe(30);
+    expect(bendPrice(baseTariffs, 2.5)).toBe(40);
+    expect(bendPrice(baseTariffs, 3.4)).toBe(40);
+    expect(bendPrice(baseTariffs, 7)).toBe(90);
+    // 25 мм — ближе всего 20 мм
+    expect(bendPrice(baseTariffs, 25)).toBe(260);
+    // пустая таблица → базовая цена
+    expect(bendPrice({ ...baseTariffs, bendPriceTiers: [] }, 5)).toBe(40);
+    expect(cutPrice({ ...baseTariffs, cutPriceTiers: [] }, 5)).toBe(35);
+    expect(weldPrice({ ...baseTariffs, weldPriceTiers: [] }, 4)).toBe(800);
+  });
+
+  it("катет 8 мм → ближайший 6 мм (1360 ₽/м); зазор по толщине — точный и ближайший", () => {
+    expect(weldPrice(baseTariffs, 8)).toBe(1360);
+    expect(gapFor(baseTariffs, 3)).toBe(5);
+    expect(gapFor(baseTariffs, 10)).toBe(6);
+    expect(gapFor(baseTariffs, 7)).toBe(6); // равноудалено 6 и 8 → 8
+    expect(gapFor(baseTariffs, 20)).toBe(8);
+  });
+
+  it("lookupByKey: точное совпадение, ближайшее, пустая таблица", () => {
+    const rows = [
+      { thicknessMm: 2, v: 20 },
+      { thicknessMm: 6, v: 60 },
+    ];
+    expect(lookupByKey(rows, "thicknessMm", 6)).toEqual({ thicknessMm: 6, v: 60 });
+    expect(lookupByKey(rows, "thicknessMm", 5)).toEqual({ thicknessMm: 6, v: 60 });
+    expect(lookupByKey(rows, "thicknessMm", 1)).toEqual({ thicknessMm: 2, v: 20 });
+    expect(lookupByKey(rows, "thicknessMm", 4)).toEqual({ thicknessMm: 6, v: 60 }); // равенство → большая толщина
+    expect(lookupByKey([], "thicknessMm", 4)).toBeNull();
+    expect(lookupByKey(undefined, "thicknessMm", 4)).toBeNull();
+  });
+
+  it("цена материала: таблица толщин, иначе базовая цена", () => {
+    expect(materialPrice(steel, 5)).toBe(72000);
+    expect(materialPrice(steel, 7)).toBe(72000); // равноудалено 6 и 8 — обе 72000
+    expect(materialPrice(steel, 14)).toBe(70000); // ближе к 16 (70000), чем к 12 (70000)
+    expect(materialPrice(steel, 100)).toBe(70000);
+    expect(materialPrice(inox, 5)).toBe(260000);
+  });
+
+  it("addTierRow: новая строка — следующая стандартная толщина, цена как у последней", () => {
+    const added = addTierRow(
+      [
+        { thicknessMm: 2, pricePerMeter: 28 },
+        { thicknessMm: 6, pricePerMeter: 35 },
+      ],
+      "thicknessMm",
+      [1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20],
+    );
     expect(added).toEqual([
-      { maxMm: 8, pricePerTon: 72000 },
-      { maxMm: 9, pricePerTon: 70000 },
-      { maxMm: Infinity, pricePerTon: 70000 },
+      { thicknessMm: 2, pricePerMeter: 28 },
+      { thicknessMm: 6, pricePerMeter: 35 },
+      { thicknessMm: 8, pricePerMeter: 35 },
     ]);
-    // симуляция сохранения/перезапуска: Infinity в середине не появился
-    const roundtrip = JSON.parse(JSON.stringify(added));
-    expect(roundtrip.filter((t: { maxMm: number }) => !Number.isFinite(t.maxMm))).toHaveLength(1);
-    // с пустой таблицей — создаёт базовый диапазон
-    expect(addPriceTier(undefined, 75000)).toEqual([
-      { maxMm: 0, pricePerTon: 75000 },
-      { maxMm: Infinity, pricePerTon: 75000 },
+    // после 20 — нестандартный шаг 21
+    expect(nextRowValue([1, 20], [1, 2, 20])).toBe(21);
+    expect(nextRowValue([3, 6], [3, 4, 5, 6, 8, 10])).toBe(8);
+  });
+
+  it("removeTierRow: удаляет строку, последнюю не трогает", () => {
+    const rows = [
+      { thicknessMm: 2, pricePerMeter: 28 },
+      { thicknessMm: 6, pricePerMeter: 35 },
+      { thicknessMm: 10, pricePerMeter: 49 },
+    ];
+    expect(removeTierRow(rows, 1)).toEqual([
+      { thicknessMm: 2, pricePerMeter: 28 },
+      { thicknessMm: 10, pricePerMeter: 49 },
+    ]);
+    expect(removeTierRow([{ thicknessMm: 2, pricePerMeter: 28 }], 0)).toEqual([
+      { thicknessMm: 2, pricePerMeter: 28 },
     ]);
   });
 
-  it("removeRow: после удаления «свыше» новый последний порог становится «свыше»", () => {
-    const cut = removeRow(
-      [
-        { maxMm: 2, pricePerMeter: 28 },
-        { maxMm: 6, pricePerMeter: 35 },
-        { maxMm: Infinity, pricePerMeter: 70 },
-      ],
-      2,
-      "maxMm",
-    );
-    expect(cut).toEqual([
-      { maxMm: 2, pricePerMeter: 28 },
-      { maxMm: Infinity, pricePerMeter: 35 },
-    ]);
-    const weld = removeRow(
-      [
-        { legMm: 3, pricePerMeter: 640 },
-        { legMm: Infinity, pricePerMeter: 1360 },
-      ],
-      1,
-      "legMm",
-    );
-    expect(weld).toEqual([{ legMm: Infinity, pricePerMeter: 640 }]);
-  });
-
-  it("insertBeforeLast: порог новой строки между предыдущим и «выше»", () => {
-    const rows = insertBeforeLast(
-      [
-        { maxMm: 2, pricePerMeter: 28 },
-        { maxMm: Infinity, pricePerMeter: 70 },
-      ],
-      (prev, last) => ({ maxMm: nextThreshold(prev), pricePerMeter: last.pricePerMeter }),
-    );
-    expect(rows).toEqual([
-      { maxMm: 2, pricePerMeter: 28 },
-      { maxMm: 3, pricePerMeter: 70 },
-      { maxMm: Infinity, pricePerMeter: 70 },
+  it("addPriceTier: первая строка — 2 мм с базовой ценой, дальше — следующая стандартная толщина", () => {
+    expect(addPriceTier(undefined, 75000)).toEqual([{ thicknessMm: 2, pricePerTon: 75000 }]);
+    expect(addPriceTier([], 75000)).toEqual([{ thicknessMm: 2, pricePerTon: 75000 }]);
+    expect(
+      addPriceTier(
+        [
+          { thicknessMm: 2, pricePerTon: 80000 },
+          { thicknessMm: 8, pricePerTon: 72000 },
+        ],
+        75000,
+      ),
+    ).toEqual([
+      { thicknessMm: 2, pricePerTon: 80000 },
+      { thicknessMm: 8, pricePerTon: 72000 },
+      { thicknessMm: 10, pricePerTon: 72000 },
     ]);
   });
 
@@ -268,7 +370,8 @@ describe("новые функции", () => {
   });
 });
 
-describe("validateInput", () => {  it("толщина 0 — ошибка", () => {
+describe("validateInput", () => {
+  it("толщина 0 — ошибка", () => {
     expect(validateInput({ ...baseInput, thicknessMm: 0 })).toContain("Укажите толщину листа больше 0");
   });
   it("нет материала — ошибка", () => {
@@ -284,6 +387,13 @@ describe("validateInput", () => {  it("толщина 0 — ошибка", () =>
     expect(
       validateInput({ ...baseInput, operations: ["bend", "weld"], material: null, areaM2: 0, holesAreaM2: 0 }),
     ).toEqual([]);
+  });
+
+  it("для гибки толщина обязательна: без неё цена гиба не определяется", () => {
+    expect(validateInput({ ...baseInput, operations: ["bend"], thicknessMm: 0 })).toContain(
+      "Укажите толщину листа больше 0",
+    );
+    expect(validateInput({ ...baseInput, operations: ["bend"], thicknessMm: 3 })).toEqual([]);
   });
 
   it("металл/цинк без DXF — нужен вес вручную", () => {

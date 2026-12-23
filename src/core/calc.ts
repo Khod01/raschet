@@ -1,11 +1,36 @@
 import { round2, type Material, type MetalInfo, type OperationKey, type SmetaInput, type SmetaResult, type SmetaRow, type Tariffs } from "./types";
 
+/** Стандартные толщины листа, мм — шаг для новых строк таблиц цен */
+export const STD_THICKNESSES = [1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20];
+
+/** Стандартные катеты шва, мм — шаг для новых строк таблицы сварки */
+export const STD_LEGS = [3, 4, 5, 6, 8, 10];
+
+/**
+ * Значение из таблицы «толщина/катет → цена»: точное совпадение,
+ * иначе ближайшее значение (при равенстве — большее, т.е. более толстый металл).
+ */
+export function lookupByKey<T>(rows: T[] | undefined, key: keyof T, value: number): T | null {
+  if (!rows?.length) return null;
+  let best: T | null = null;
+  let bestKey = 0;
+  let bestDiff = Infinity;
+  for (const r of rows) {
+    const k = Number(r[key]);
+    if (!Number.isFinite(k)) continue;
+    const diff = Math.abs(k - value);
+    if (diff < bestDiff - 1e-9 || (Math.abs(diff - bestDiff) <= 1e-9 && k > bestKey)) {
+      best = r;
+      bestKey = k;
+      bestDiff = diff;
+    }
+  }
+  return best;
+}
+
 /** Зазор между деталями по таблице толщин */
 export function gapFor(tariffs: Tariffs, thicknessMm: number): number {
-  for (const g of tariffs.gapByThickness) {
-    if (thicknessMm <= g.maxMm) return g.gapMm;
-  }
-  return 3;
+  return lookupByKey(tariffs.gapByThickness, "thicknessMm", thicknessMm)?.gapMm ?? 3;
 }
 
 export interface NestPosition {
@@ -64,70 +89,54 @@ export function nestOnSheet(
   return { count: positions.length, positions };
 }
 
-/** Цена материала ₽/т с учётом таблицы толщин */
+/** Цена материала ₽/т по толщине листа */
 export function materialPrice(material: Material, thicknessMm: number): number {
-  if (material.priceTiers?.length) {
-    for (const t of material.priceTiers) {
-      if (thicknessMm <= t.maxMm) return t.pricePerTon;
-    }
-  }
-  return material.pricePerTon;
+  return lookupByKey(material.priceTiers, "thicknessMm", thicknessMm)?.pricePerTon ?? material.pricePerTon;
 }
 
 /** Цена резки ₽/м по толщине листа */
 export function cutPrice(tariffs: Tariffs, thicknessMm: number): number {
-  for (const t of tariffs.cutPriceTiers ?? []) {
-    if (thicknessMm <= t.maxMm) return t.pricePerMeter;
-  }
-  return tariffs.cutPerMeter;
+  return lookupByKey(tariffs.cutPriceTiers, "thicknessMm", thicknessMm)?.pricePerMeter ?? tariffs.cutPerMeter;
+}
+
+/** Цена гибки ₽/гиб по толщине листа */
+export function bendPrice(tariffs: Tariffs, thicknessMm: number): number {
+  return lookupByKey(tariffs.bendPriceTiers, "thicknessMm", thicknessMm)?.priceEach ?? tariffs.bendEach;
 }
 
 /** Цена сварки ₽/м по катету шва */
 export function weldPrice(tariffs: Tariffs, legMm: number): number {
-  for (const t of tariffs.weldPriceTiers ?? []) {
-    if (legMm <= t.legMm) return t.pricePerMeter;
-  }
-  return tariffs.weldPerMeter;
+  return lookupByKey(tariffs.weldPriceTiers, "legMm", legMm)?.pricePerMeter ?? tariffs.weldPerMeter;
 }
 
-/** Добавляет диапазон цен по толщине: новая строка ВСЕГДА перед «выше» */
-export function addPriceTier(
-  tiers: { maxMm: number; pricePerTon: number }[] | undefined,
-  basePricePerTon: number,
-): { maxMm: number; pricePerTon: number }[] {
-  if (!tiers?.length) {
-    return [
-      { maxMm: 0, pricePerTon: basePricePerTon },
-      { maxMm: Infinity, pricePerTon: basePricePerTon },
-    ];
-  }
-  const last = tiers[tiers.length - 1];
-  const prev = tiers.length >= 2 ? tiers[tiers.length - 2] : null;
-  return [...tiers.slice(0, -1), { maxMm: nextThreshold(prev), pricePerTon: last.pricePerTon }, last];
+/** Следующее значение для новой строки таблицы: ближайший стандартный шаг больше максимального */
+export function nextRowValue(existing: number[], standard: number[]): number {
+  const max = existing.length ? Math.max(...existing) : 0;
+  return standard.find((v) => v > max) ?? Math.round((max + 1) * 10) / 10;
 }
 
-/** Порог для новой строки: на 1 больше предыдущего (2 → 3 → 6 → 7), чтобы не ломать порядок */
-export function nextThreshold(prev: { maxMm?: number; legMm?: number } | null | undefined): number {
-  const v = prev ? (prev.maxMm ?? prev.legMm) : null;
-  return v != null && Number.isFinite(v) ? v + 1 : 0;
-}
-
-/** Новый диапазон вставляется перед строкой «свыше» */
-export function insertBeforeLast<T>(rows: T[], makeMiddle: (prev: T | null, last: T) => T): T[] {
+/** Новая строка таблицы «толщина/катет → значение»: следующее стандартное значение, цена как у последней строки */
+export function addTierRow<T extends object>(rows: T[], key: keyof T, standard: number[]): T[] {
   if (!rows.length) return rows;
   const last = rows[rows.length - 1];
-  const prev = rows.length >= 2 ? rows[rows.length - 2] : null;
-  return [...rows.slice(0, -1), makeMiddle(prev, last), last];
+  return [...rows, { ...last, [key]: nextRowValue(rows.map((r) => Number(r[key])), standard) } as T];
 }
 
-/** Удаление строки: новый последний порог ВСЕГДА становится «свыше» (Infinity) */
-export function removeRow<T>(rows: T[], i: number, lastKey: keyof T): T[] {
-  const next = rows.filter((_, idx) => idx !== i);
-  if (next.length) {
-    const last = next[next.length - 1];
-    next[next.length - 1] = { ...last, [lastKey]: Infinity };
+/** Удаление строки таблицы; последнюю строку оставляем */
+export function removeTierRow<T>(rows: T[], i: number): T[] {
+  return rows.length <= 1 ? rows : rows.filter((_, idx) => idx !== i);
+}
+
+/** Добавляет толщину в таблицу цен материала: первая строка — 2 мм, дальше — следующая стандартная толщина */
+export function addPriceTier(
+  tiers: { thicknessMm: number; pricePerTon: number }[] | undefined,
+  basePricePerTon: number,
+): { thicknessMm: number; pricePerTon: number }[] {
+  if (!tiers?.length) {
+    return [{ thicknessMm: 2, pricePerTon: basePricePerTon }];
   }
-  return next;
+  const last = tiers[tiers.length - 1];
+  return [...tiers, { ...last, thicknessMm: nextRowValue(tiers.map((t) => t.thicknessMm), STD_THICKNESSES) }];
 }
 
 /** Вес детали, кг: ручной ввод, либо (площадь − отверстия) × толщина × плотность */
@@ -194,7 +203,11 @@ export function computeSmeta(input: SmetaInput, tariffs: Tariffs, markupPct: num
     });
   }
   if (ops.has("bend")) {
-    rows.push({ key: "bend", label: labels.bend, amount: round2(input.bends * tariffs.bendEach) });
+    rows.push({
+      key: "bend",
+      label: labels.bend,
+      amount: round2(input.bends * bendPrice(tariffs, input.thicknessMm)),
+    });
   }
   if (ops.has("weld")) {
     const weldSum = input.welds.reduce(
@@ -232,8 +245,8 @@ export function validateInput(input: SmetaInput): string[] {
     if (!(w > 0)) errors.push("Укажите вес детали вручную");
   }
 
-  // толщина нужна только резке (коэффициент реза)
-  if (ops.has("cut") && !(input.thicknessMm > 0)) {
+  // толщина нужна резке и гибке (цена зависит от толщины металла)
+  if ((ops.has("cut") || ops.has("bend")) && !(input.thicknessMm > 0)) {
     errors.push("Укажите толщину листа больше 0");
   }
 

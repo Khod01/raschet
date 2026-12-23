@@ -26,7 +26,10 @@ async function checkPortable(): Promise<void> {
     const rel = (await res.json()) as { tag_name?: string; html_url?: string };
     const ver = String(rel.tag_name ?? "").replace(/^v/i, "");
     if (ver && isNewerVersion(ver, app.getVersion())) {
-      setState({ status: "available", version: ver, mode: "manual", url: rel.html_url, error: undefined });
+      // открываем только страницу релиза на GitHub
+      const rawUrl = typeof rel.html_url === "string" ? rel.html_url : "";
+      const url = rawUrl.startsWith("https://github.com/") ? rawUrl : `https://github.com/${REPO}/releases`;
+      setState({ status: "available", version: ver, mode: "manual", url, error: undefined });
     }
   } catch {
     /* нет сети — молча, попробуем при следующей проверке */

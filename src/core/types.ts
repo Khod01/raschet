@@ -7,30 +7,39 @@ export interface Material {
   density: number;
   /** ₽ за тонну — базовая цена (если priceTiers не заданы) */
   pricePerTon: number;
-  /** цена за тонну по диапазонам толщины; если не заданы — pricePerTon */
+  /** цена за тонну для конкретных толщин; если не заданы — pricePerTon */
   priceTiers?: PriceTier[];
   noZinc: boolean;
 }
 
 export interface GapCoeff {
-  maxMm: number;
+  /** толщина листа, мм */
+  thicknessMm: number;
   gapMm: number;
 }
 
 export interface PriceTier {
-  maxMm: number;
+  /** толщина листа, мм */
+  thicknessMm: number;
   pricePerTon: number;
 }
 
 export interface CutPriceTier {
-  /** толщина листа до, мм */
-  maxMm: number;
+  /** толщина листа, мм */
+  thicknessMm: number;
   /** цена резки ₽/м */
   pricePerMeter: number;
 }
 
+export interface BendPriceTier {
+  /** толщина листа, мм */
+  thicknessMm: number;
+  /** цена гибки ₽/гиб */
+  priceEach: number;
+}
+
 export interface WeldPriceTier {
-  /** катет шва до, мм */
+  /** катет шва, мм */
   legMm: number;
   /** цена сварки ₽/м */
   pricePerMeter: number;
@@ -38,7 +47,10 @@ export interface WeldPriceTier {
 
 export interface Tariffs {
   wasteRate: number;
+  /** базовая цена гибки ₽/гиб (если таблица bendPriceTiers пуста) */
   bendEach: number;
+  /** цена гибки ₽/гиб по толщине металла */
+  bendPriceTiers: BendPriceTier[];
   zincPerTon: number;
   markupPct: number;
   /** ₽ за один прокол (врезку) лазера */

@@ -61,22 +61,23 @@ if (rel.ok) {
   console.log(`Создан релиз ${tag} (id ${release.id})`);
 }
 
-// 2. Файлы для загрузки
+// 2. Файлы для загрузки: локальное имя → имя ассета на GitHub (только ASCII)
 const candidates = [
-  `Raschet-Setup-${version}.exe`,
-  `Raschet-Setup-${version}.exe.blockmap`,
-  "latest.yml",
-  "Расчёт.exe",
+  [`Raschet-Setup-${version}.exe`, `Raschet-Setup-${version}.exe`],
+  [`Raschet-Setup-${version}.exe.blockmap`, `Raschet-Setup-${version}.exe.blockmap`],
+  ["latest.yml", "latest.yml"],
+  ["Расчёт.exe", `Raschet-Portable-${version}.exe`],
 ];
-const files = candidates.map((n) => path.join(releaseDir, n)).filter((f) => fs.existsSync(f));
+const files = candidates
+  .map(([local, asset]) => ({ file: path.join(releaseDir, local), asset }))
+  .filter((f) => fs.existsSync(f.file));
 if (!files.length) {
   console.error("В папке release нет файлов для публикации");
   process.exit(1);
 }
 
 // 3. Загрузка (одноимённые ассеты заменяются)
-for (const file of files) {
-  const name = path.basename(file);
+for (const { file, asset: name } of files) {
   const existing = (release.assets ?? []).find((a) => a.name === name);
   if (existing) {
     await api(`/repos/${OWNER}/${REPO}/releases/assets/${existing.id}`, { method: "DELETE" });
