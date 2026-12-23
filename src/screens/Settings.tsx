@@ -786,7 +786,7 @@ export default function Settings() {
                   <div className="material-price-row">
                     <div className="field-demo material-base-price">
                       <label>Цена за тонну (для любой толщины)</label>
-                      <div className="text-field">
+                      <div className={m.pricePerTon < 0 ? "text-field error-field" : "text-field"}>
                         <input
                           type="number"
                           className={m.pricePerTon < 0 ? "invalid" : ""}
