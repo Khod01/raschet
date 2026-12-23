@@ -25,8 +25,17 @@ function isOldRanges(rows: unknown[], oldKey: "maxMm" | "legMm"): boolean {
   const recs = rows.filter((r): r is Row => !!r && typeof r === "object");
   if (!recs.length) return false;
   if (oldKey === "maxMm") return recs.some((r) => "maxMm" in r);
-  // у сварки старый формат всегда заканчивался строкой «свыше» (Infinity при записи в JSON становится null)
-  return recs.some((r) => r.legMm == null || !Number.isFinite(Number(r.legMm)));
+  // у сварки старый формат всегда заканчивался строкой «свыше» (Infinity при записи в JSON становится null):
+  // последняя строка без конечного катета, а все предыдущие — возрастающие конечные числа > 0
+  const lastLeg = recs[recs.length - 1].legMm;
+  if (!(lastLeg == null || !Number.isFinite(Number(lastLeg)))) return false;
+  let prev = 0;
+  for (let i = 0; i < recs.length - 1; i++) {
+    const v = toNum(recs[i].legMm);
+    if (!Number.isFinite(v) || v <= 0 || v <= prev) return false;
+    prev = v;
+  }
+  return true;
 }
 
 /** Старые диапазоны → цены для конкретных толщин/катетов (цена каждого диапазона сохраняется) */
@@ -89,7 +98,8 @@ function flatPrice(v: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-/** Таблица «толщина/катет → значение»: старые диапазоны конвертируются, новый формат нормализуется, пустая → дефолт */
+/** Таблица «толщина/катет → значение»: старые диапазоны конвертируются, новый формат нормализуется, пустая → дефолт.
+ *  isNewFormat — настройки сохранены этой версией (schema 2): у сварки строки с legMm: null — просто битые, а не «свыше». */
 function migrateTable(
   stored: unknown,
   oldKey: "maxMm" | "legMm",
@@ -97,12 +107,33 @@ function migrateTable(
   valueKey: string,
   standard: number[],
   fallback: Row[],
+  isNewFormat = false,
 ): Row[] {
   if (!Array.isArray(stored) || !stored.length) return normalizeExactRows(fallback, newKey, valueKey);
-  const rows = isOldRanges(stored, oldKey)
+  const legacy =
+    oldKey === "maxMm" ? isOldRanges(stored, oldKey) : !isNewFormat && isOldRanges(stored, oldKey);
+  const rows = legacy
     ? expandOldRanges(stored as Row[], oldKey, newKey, valueKey, standard)
     : normalizeExactRows(stored, newKey, valueKey);
   return rows.length ? rows : normalizeExactRows(fallback, newKey, valueKey);
+}
+
+/** Есть ли в настройках старый формат тарифов (диапазоны «до/свыше» или коэффициенты) */
+function hasLegacyTariffs(s: Partial<Settings> | undefined): boolean {
+  const t = s?.tariffs as
+    | (Partial<Tariffs> & { cutThicknessK?: unknown[]; weldLegK?: unknown[] })
+    | undefined;
+  if (!t) return false;
+  if (t.cutThicknessK?.length || t.weldLegK?.length) return true;
+  const rows = (v: unknown): Row[] => (Array.isArray(v) ? (v as Row[]) : []);
+  const hasMaxMm = (v: unknown) =>
+    rows(v).some((r) => r && typeof r === "object" && "maxMm" in r);
+  if (hasMaxMm(t.gapByThickness) || hasMaxMm(t.cutPriceTiers) || hasMaxMm(t.bendPriceTiers)) return true;
+  for (const m of s?.materials ?? []) {
+    if (hasMaxMm(m.priceTiers)) return true;
+  }
+  const weld = rows(t.weldPriceTiers);
+  return weld.length > 0 && isOldRanges(weld, "legMm");
 }
 
 /** Цены материала по толщине: старые диапазоны «до/свыше» → конкретные толщины */
@@ -133,6 +164,8 @@ export type Db = string;
 export interface Settings {
   apiKey: string;
   model: string;
+  /** Версия формата тарифов: 2 — таблицы по конкретным толщинам/катетам (без диапазонов «до/свыше») */
+  schema?: number;
   tariffs: Tariffs;
   materials: Material[];
   /** стандартный лист по умолчанию */
@@ -183,10 +216,12 @@ export function getSettings(db: Db, opts?: { maskKey?: boolean }): Settings {
     };
   const full: Settings = {
     ...s,
+    // чтение всегда возвращает таблицы нового формата (schema 2)
+    schema: 2,
     // модель зафиксирована: выбор пользователю недоступен
     model: DEFAULT_MODEL,
     sheet: s.sheet ?? defaultSheet(),
-    tariffs: migrateTariffs(s.tariffs, d),
+    tariffs: migrateTariffs(s.tariffs, d, s.schema === 2),
     materials: migrateMaterials(s.materials ?? defaultMaterials()),
   };
   full.apiKey = decryptSecret(full.apiKey);
@@ -195,7 +230,7 @@ export function getSettings(db: Db, opts?: { maskKey?: boolean }): Settings {
 }
 
 /** Старые коэффициенты (резка ×k, сварка ×k) и диапазоны «до/свыше» → прямые цены для конкретных толщин/катетов */
-function migrateTariffs(stored: Partial<Tariffs> | undefined, d: Tariffs): Tariffs {
+function migrateTariffs(stored: Partial<Tariffs> | undefined, d: Tariffs, isNewFormat = false): Tariffs {
   const old = (stored ?? {}) as Partial<Tariffs> & {
     cutThicknessK?: { maxMm: number; k: number }[];
     weldLegK?: { legMm: number; k: number }[];
@@ -269,6 +304,7 @@ function migrateTariffs(stored: Partial<Tariffs> | undefined, d: Tariffs): Tarif
       "pricePerMeter",
       STD_LEGS,
       weldFallback,
+      isNewFormat,
     ),
   };
   delete out.cutThicknessK;
@@ -285,6 +321,9 @@ export function saveSettings(db: Db, s: Settings): void {
       : s;
   const out: Settings = {
     ...stored,
+    // schema 2 ставим, только если данные уже нового формата (из getSettings) или в них нет старых диапазонов/коэффициентов;
+    // старые данные, сохранённые напрямую, не помечаем — при следующем чтении они мигрируют как раньше
+    schema: stored.schema === 2 || !hasLegacyTariffs(stored) ? 2 : undefined,
     model: DEFAULT_MODEL,
     apiKey: stored.apiKey ? encryptSecret(stored.apiKey) : "",
   };

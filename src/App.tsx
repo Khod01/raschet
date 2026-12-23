@@ -7,6 +7,8 @@ import History from "./screens/History";
 import Settings from "./screens/Settings";
 
 type Screen = "new" | "smeta" | "history" | "settings";
+type Theme = "light" | "dark";
+const THEME_KEY = "raschet.theme";
 
 const nav: { id: Screen; label: string; icon: "file" | "card" | "settings" }[] = [
   { id: "new", label: "Новый расчёт", icon: "file" },
@@ -20,6 +22,22 @@ export default function App() {
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [initialMarkup, setInitialMarkup] = useState<number | null>(null);
   const [ver, setVer] = useState("1.0.0");
+  const [theme, setTheme] = useState<Theme>(() => {
+    try {
+      return localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      /* localStorage может быть недоступен */
+    }
+  }, [theme]);
 
   useEffect(() => {
     window.api.updater
@@ -83,6 +101,14 @@ export default function App() {
         <header>
           <div className="mobile-logo">РАСЧЁТ / ПРОИЗВОДСТВО</div>
           <div className="header-actions">
+            <button
+              className="theme-toggle"
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              title={theme === "dark" ? "Включить светлую тему" : "Включить тёмную тему"}
+              aria-label="Сменить тему"
+            >
+              <Icon name={theme === "dark" ? "sun" : "moon"} size={17} />
+            </button>
             <div className="avatar">Р</div>
           </div>
         </header>

@@ -337,7 +337,16 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
               <label>Материал{needMaterial ? "" : " (для гибки/сварки не нужен)"}</label>
               <div className="select-field">
                 <span className="metal-chip" />
-                <select value={materialId} onChange={(e) => setMaterialId(e.target.value)}>
+                <select
+                  value={materialId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setMaterialId(id);
+                    // у нержавейки/алюминия цинкование недоступно — снимаем галку, чтобы она не требовала вес
+                    const m = settings.materials.find((x) => x.id === id);
+                    if (m?.noZinc && ops.zinc) setOps({ ...ops, zinc: false });
+                  }}
+                >
                   {!needMaterial && <option value="">— не нужен —</option>}
                   {settings.materials.map((m) => (
                     <option key={m.id} value={m.id}>{m.name}</option>

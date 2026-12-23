@@ -18,7 +18,9 @@ type IconName =
   | "file"
   | "close"
   | "download"
-  | "settings";
+  | "settings"
+  | "sun"
+  | "moon";
 
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   const icons: Record<IconName, ReactNode> = {
@@ -111,6 +113,13 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
         <path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.4 1A8 8 0 0 0 15 6l-.3-2.5h-4L10.4 6A8 8 0 0 0 9 7L6.5 6 4.6 9.5l2 1.5a7 7 0 0 0 0 2l-2 1.5L6.5 18l2.4-1a8 8 0 0 0 1.5 1l.3 2.5h4L15 18a8 8 0 0 0 1.5-1l2.4 1 2-3.5-2-1.5a7 7 0 0 0 .1-1Z" />
       </>
     ),
+    sun: (
+      <>
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+      </>
+    ),
+    moon: <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />,
   };
 
   return (

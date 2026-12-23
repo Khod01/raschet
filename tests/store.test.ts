@@ -311,6 +311,42 @@ describe("settings", () => {
       { thicknessMm: 8, pricePerTon: 72000 },
     ]);
   });
+  it("битая строка legMm: null в новом формате сварки не превращает всю таблицу в старые диапазоны", () => {
+    const s = getSettings(db);
+    s.tariffs.weldPriceTiers = [
+      { legMm: 5, pricePerMeter: 1040 },
+      { legMm: 3, pricePerMeter: 640 },
+      { legMm: null as unknown as number, pricePerMeter: 1360 },
+    ];
+    saveSettings(db, s);
+    const s2 = getSettings(db);
+    // null-строка отброшена, остальные отсортированы и цены не уехали на чужие катеты
+    expect(s2.tariffs.weldPriceTiers).toEqual([
+      { legMm: 3, pricePerMeter: 640 },
+      { legMm: 5, pricePerMeter: 1040 },
+    ]);
+    expect(weldPrice(s2.tariffs, 3)).toBe(640);
+    expect(weldPrice(s2.tariffs, 5)).toBe(1040);
+  });
+  it("отсортированная таблица сварки нового формата с битой строкой legMm: null не считается старыми диапазонами", () => {
+    const s = getSettings(db);
+    expect(s.schema).toBe(2);
+    s.tariffs.weldPriceTiers = [
+      { legMm: 3, pricePerMeter: 640 },
+      { legMm: 5, pricePerMeter: 1040 },
+      { legMm: null as unknown as number, pricePerMeter: 1360 },
+    ];
+    saveSettings(db, s);
+    const s2 = getSettings(db);
+    // null-строка отброшена, таблица осталась точными катетами 3 и 5 (не «до 3 / до 5 / свыше»)
+    expect(s2.tariffs.weldPriceTiers).toEqual([
+      { legMm: 3, pricePerMeter: 640 },
+      { legMm: 5, pricePerMeter: 1040 },
+    ]);
+    expect(weldPrice(s2.tariffs, 3)).toBe(640);
+    expect(weldPrice(s2.tariffs, 5)).toBe(1040);
+    expect(weldPrice(s2.tariffs, 6)).toBe(1040); // ближайший катет 5, а не «свыше» 1360
+  });
   it("устаревшая модель мигрирует на дефолтную", () => {
     const s = getSettings(db);
     s.model = "subq-savant-1.4-free";

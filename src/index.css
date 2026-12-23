@@ -1378,3 +1378,134 @@ footer > span {
 .sheet-fields { margin: 8px 0; }
 .sheet-info { display: block; margin: 4px 0 12px; color: #69746E; }
 .sheet-info b { color: #17231E; }
+
+/* ===== Смена темы (светлая / тёмная) ===== */
+.header-actions > button.theme-toggle:hover { border-color: #a7b2aa; color: #17231e; background: #f8faf8; }
+.component-board small.success-text { color: #66872e !important; }
+.component-board small.error-text { color: #c35f4a !important; }
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1714;
+  --surface: #18231e;
+  --surface-2: #141d19;
+  --surface-3: #1e2d26;
+  --border: #2b3a33;
+  --border-2: #24322c;
+  --text: #e8efea;
+  --text-2: #b9c6be;
+  --muted: #9fb0a6;
+  --muted-2: #7d8c84;
+  --header-bg: rgba(15, 23, 20, 0.9);
+  --input-bg: #141d19;
+  color: var(--text);
+  background: var(--bg);
+}
+
+html[data-theme="dark"] .kit-sidebar { background: #0b120f; }
+html[data-theme="dark"] .brand { border-bottom-color: #22302a; }
+
+html[data-theme="dark"] .kit-main > header { border-bottom-color: var(--border-2); background: var(--header-bg); }
+html[data-theme="dark"] .header-search { border-color: var(--border); color: var(--muted); background: var(--surface-2); }
+html[data-theme="dark"] .header-search input { color: var(--text); }
+html[data-theme="dark"] .header-search kbd { border-color: var(--border); color: var(--muted); background: var(--surface); }
+html[data-theme="dark"] .header-actions > button { border-color: var(--border); color: var(--text-2); background: var(--surface); }
+html[data-theme="dark"] .header-actions > button:hover,
+html[data-theme="dark"] .header-actions > button.theme-toggle:hover { border-color: #3c5346; color: var(--lime, #c8f15a); background: var(--surface-3); }
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder { color: #6f7d76; }
+
+/* кнопки */
+html[data-theme="dark"] .button.secondary { border-color: var(--border); color: #dbe5df; background: var(--surface); }
+html[data-theme="dark"] .button.secondary:hover { border-color: #3c5346; background: var(--surface-3); }
+html[data-theme="dark"] .button.ghost { color: var(--text-2); }
+html[data-theme="dark"] .button.ghost:hover { background: var(--surface-3); }
+html[data-theme="dark"] .button.icon-only { border-color: var(--border); color: var(--text-2); background: var(--surface); }
+html[data-theme="dark"] .button.disabled { color: #6f7d76; background: #1c2823; }
+
+/* карточки и панели */
+html[data-theme="dark"] .component-board,
+html[data-theme="dark"] .type-board,
+html[data-theme="dark"] .color-grid,
+html[data-theme="dark"] .example-card { border-color: var(--border); background: var(--surface); }
+html[data-theme="dark"] .example-card { box-shadow: 0 8px 25px rgba(0, 0, 0, 0.3); }
+html[data-theme="dark"] .dark-card { border-color: var(--border); background: #101815; }
+html[data-theme="dark"] .dark-card .card-overline { color: #77847d; }
+html[data-theme="dark"] .tariff-group { border-color: var(--border); background: rgba(255, 255, 255, 0.03); }
+
+/* подписи и тексты */
+html[data-theme="dark"] .overline,
+html[data-theme="dark"] .section-heading > div > span,
+html[data-theme="dark"] .board-label,
+html[data-theme="dark"] .type-board span,
+html[data-theme="dark"] .card-overline { color: var(--muted); }
+html[data-theme="dark"] .section-heading p { color: #a9b8af !important; }
+html[data-theme="dark"] .component-board small,
+html[data-theme="dark"] .field-demo small { color: #a9b8af !important; }
+html[data-theme="dark"] .field-demo > small { color: var(--muted) !important; }
+html[data-theme="dark"] .field-demo > label { color: #dbe5df; }
+html[data-theme="dark"] .group-hint,
+html[data-theme="dark"] .range-hint { color: var(--text-2); }
+html[data-theme="dark"] .mat-any,
+html[data-theme="dark"] .metrics span,
+html[data-theme="dark"] .smeta-total span,
+html[data-theme="dark"] .smeta-table th,
+html[data-theme="dark"] .density-field small,
+html[data-theme="dark"] .sheet-info { color: var(--muted); }
+html[data-theme="dark"] .sheet-info b { color: var(--text); }
+html[data-theme="dark"] .metrics div { border-bottom-color: rgba(160, 180, 170, 0.2); }
+html[data-theme="dark"] .smeta-table th,
+html[data-theme="dark"] .smeta-table td { border-bottom-color: rgba(160, 180, 170, 0.2); }
+html[data-theme="dark"] .smeta-table input { border: 1px solid var(--border); border-radius: 6px; color: var(--text); background: var(--input-bg); }
+html[data-theme="dark"] .coeff-table input.invalid,
+html[data-theme="dark"] .materials-table input.invalid { border-color: #e06c5a; background: rgba(224, 108, 90, 0.14); }
+
+/* поля ввода */
+html[data-theme="dark"] .select-field,
+html[data-theme="dark"] .text-field { border-color: var(--border); background: var(--input-bg); }
+html[data-theme="dark"] .select-field select,
+html[data-theme="dark"] .text-field input { color: var(--text); }
+html[data-theme="dark"] .select-field select option { color: var(--text); background: var(--surface); }
+html[data-theme="dark"] .select-field > svg { color: var(--muted); }
+html[data-theme="dark"] .text-field b { color: var(--muted); }
+html[data-theme="dark"] .text-field.focus-demo { border-color: #92aa4a; box-shadow: 0 0 0 3px rgba(200, 241, 90, 0.14); }
+html[data-theme="dark"] .text-field.error-field { border-color: #dc826e; box-shadow: 0 0 0 3px rgba(220, 130, 110, 0.16); }
+html[data-theme="dark"] .component-board small.success-text,
+html[data-theme="dark"] .field-demo small.success-text { color: #9fd356 !important; }
+html[data-theme="dark"] .component-board small.error-text,
+html[data-theme="dark"] .field-demo small.error-text { color: #f08a75 !important; }
+
+/* карточки операций */
+html[data-theme="dark"] .radio-cards > button { border-color: var(--border); color: #dbe5df; background: var(--surface-2); }
+html[data-theme="dark"] .radio-cards > button:hover { border-color: #3c5346; }
+html[data-theme="dark"] .radio-cards > button.selected { border-color: #90aa3b; background: rgba(200, 241, 90, 0.1); box-shadow: inset 0 0 0 1px #90aa3b; }
+html[data-theme="dark"] .radio-cards small { color: var(--muted); }
+html[data-theme="dark"] .process-number { color: var(--muted-2); }
+html[data-theme="dark"] .radio-cards i { border-color: var(--border); color: #17231e; background: var(--surface); }
+html[data-theme="dark"] .radio-cards .selected i { border-color: #9cb641; background: #c8f15a; }
+
+/* чекбоксы, переключатели, строки */
+html[data-theme="dark"] .checkbox { border-color: #3c4e45; background: var(--surface-2); }
+html[data-theme="dark"] .checkbox.checked { border-color: #9db842; background: #c8f15a; }
+html[data-theme="dark"] .toggle { background: #2b3a33; }
+html[data-theme="dark"] .toggle.on { background: #a4c343; }
+html[data-theme="dark"] .control-line + .control-line { border-top-color: var(--border-2); }
+html[data-theme="dark"] .control-line b { color: #e2eae5; }
+html[data-theme="dark"] .control-line small { color: var(--muted); }
+
+/* вкладки, статусы, загрузка, подвал */
+html[data-theme="dark"] .tabs { border-bottom-color: var(--border-2); }
+html[data-theme="dark"] .tabs button { color: var(--muted); }
+html[data-theme="dark"] .tabs button.active { color: var(--text); }
+html[data-theme="dark"] .tabs button i { color: var(--muted); background: #22302a; }
+html[data-theme="dark"] .tab-content { color: var(--muted); background: var(--surface-2); }
+html[data-theme="dark"] .file-icon { color: #c8f15a; background: rgba(200, 241, 90, 0.14); }
+html[data-theme="dark"] .status.draft { color: var(--muted); background: #22302a; }
+html[data-theme="dark"] .example-card > p { color: var(--muted); }
+html[data-theme="dark"] .card-footer { border-top-color: var(--border-2); }
+html[data-theme="dark"] .card-footer button { border-color: var(--border); color: var(--text-2); background: var(--surface); }
+html[data-theme="dark"] .upload-icon { border-color: var(--border); color: var(--text-2); background: var(--surface-2); }
+html[data-theme="dark"] .file-drop.over { background: rgba(200, 241, 90, 0.1); }
+html[data-theme="dark"] footer { border-top-color: var(--border-2); color: var(--muted); }
+html[data-theme="dark"] .footer-brand { color: var(--text); }
+html[data-theme="dark"] .footer-brand small { color: var(--muted); }
