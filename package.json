@@ -13,6 +13,7 @@
     "build:electron": "node esbuild.mjs",
     "test": "vitest run",
     "dist": "npm run typecheck && npm run build && npm run build:electron && electron-builder --win",
+    "publish:release": "node scripts/publish-release.mjs",
     "typecheck": "tsc --noEmit"
   },
   "build": {
