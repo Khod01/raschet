@@ -21,6 +21,17 @@ const api = {
   export: {
     pdf: (payload: unknown) => ipcRenderer.invoke("export:pdf", payload),
   },
+  updater: {
+    state: () => ipcRenderer.invoke("updater:state"),
+    action: () => ipcRenderer.invoke("updater:action"),
+    onState: (cb: (s: unknown) => void) => {
+      const listener = (_e: unknown, s: unknown) => cb(s);
+      ipcRenderer.on("updater:state", listener);
+      return () => {
+        ipcRenderer.removeListener("updater:state", listener);
+      };
+    },
+  },
 };
 
 contextBridge.exposeInMainWorld("api", api);

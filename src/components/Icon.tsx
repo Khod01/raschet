@@ -17,6 +17,7 @@ type IconName =
   | "info"
   | "file"
   | "close"
+  | "download"
   | "settings";
 
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
@@ -98,6 +99,12 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
       </>
     ),
     close: <path d="M18 6 6 18M6 6l12 12" />,
+    download: (
+      <>
+        <path d="M12 3v12M7 10l5 5 5-5" />
+        <path d="M4 21h16" />
+      </>
+    ),
     settings: (
       <>
         <circle cx="12" cy="12" r="3" />

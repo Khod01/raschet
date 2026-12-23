@@ -46,14 +46,22 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "Расчёт Setup ${version}.exe"
+      "artifactName": "Raschet-Setup-${version}.exe"
     },
     "portable": {
       "artifactName": "Расчёт.exe"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Khod01",
+        "repo": "raschet"
+      }
+    ]
   },
   "dependencies": {
     "dxf-parser": "^1.1.2",
+    "electron-updater": "^6.8.11",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import type { DxfGeometry, DrawingData } from "./core/types";
 import type { Calculation, Settings } from "./core/store";
+import type { UpdateState } from "./core/update";
 
 declare global {
   interface Window {
@@ -24,6 +25,11 @@ declare global {
       };
       export: {
         pdf: (payload: { html: string; suggestedName: string }) => Promise<{ path: string }>;
+      };
+      updater: {
+        state: () => Promise<UpdateState>;
+        action: () => Promise<UpdateState>;
+        onState: (cb: (s: UpdateState) => void) => () => void;
       };
     };
   }

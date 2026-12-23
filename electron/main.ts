@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import path from "node:path";
 import fs from "node:fs";
 import { analyzeDrawing, listModels } from "./zen";
+import { initUpdater } from "./updater";
 import { analyzeDxf } from "../src/core/dxf";
 import {
   createSchema,
@@ -122,6 +123,7 @@ function createWindow() {
 
 app.whenReady().then(() => {
   registerIpc();
+  initUpdater();
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

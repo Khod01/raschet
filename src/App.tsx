@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "./components/Icon";
+import { UpdateButton } from "./components/UpdateButton";
 import NewCalc, { type Draft } from "./screens/NewCalc";
 import Smeta from "./screens/Smeta";
 import History from "./screens/History";
@@ -18,6 +19,16 @@ export default function App() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [initialMarkup, setInitialMarkup] = useState<number | null>(null);
+  const [ver, setVer] = useState("1.0.0");
+
+  useEffect(() => {
+    window.api.updater
+      .state()
+      .then((s) => {
+        if (s.currentVersion) setVer(s.currentVersion);
+      })
+      .catch(() => {});
+  }, []);
 
   const open = (s: Screen) => {
     if (s === "new") {
@@ -48,7 +59,7 @@ export default function App() {
 
         <div className="kit-version">
           <span>КАЛЬКУЛЯТОР</span>
-          <b>Версия 1.0</b>
+          <b>Версия {ver}</b>
         </div>
 
         <nav>
@@ -59,6 +70,8 @@ export default function App() {
             </button>
           ))}
         </nav>
+
+        <UpdateButton />
 
         <div className="sidebar-note">
           <Icon name="info" size={17} />
@@ -107,7 +120,7 @@ export default function App() {
           {screen === "settings" && <Settings />}
           <footer>
             <p>Расчёт стоимости производства деталей</p>
-            <span>v1.0 · 2026</span>
+            <span>v{ver} · 2026</span>
           </footer>
         </div>
       </main>
