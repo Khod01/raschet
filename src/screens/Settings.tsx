@@ -7,7 +7,69 @@ import type { Settings } from "../core/store";
 
 const num = (v: string) => (Number.isFinite(parseFloat(v.replace(",", "."))) ? parseFloat(v.replace(",", ".")) : 0);
 
-/** Компактная таблица «толщина/катет → значение»: конкретные значения, без диапазонов «до/свыше» */
+/** Сколько строк таблицы и сколько материалов показывать на одной странице */
+const TIER_PAGE = 6;
+const MATERIAL_PAGE = 4;
+
+function plural(n: number, one: string, few: string, many: string): string {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+  return many;
+}
+
+function Pager({
+  page,
+  pageCount,
+  from,
+  to,
+  total,
+  unit,
+  onChange,
+}: {
+  page: number;
+  pageCount: number;
+  from: number;
+  to: number;
+  total: number;
+  unit?: string;
+  onChange: (p: number) => void;
+}) {
+  if (pageCount <= 1) return null;
+  return (
+    <div className="pager">
+      <button
+        type="button"
+        className="pager-btn"
+        disabled={page <= 0}
+        onClick={() => onChange(page - 1)}
+        aria-label="Предыдущая страница"
+        title="Предыдущая страница"
+      >
+        <span className="pager-prev">
+          <Icon name="chevron" size={15} />
+        </span>
+      </button>
+      <span>
+        {unit ? `${unit} ` : ""}
+        {from}–{to} из {total}
+      </span>
+      <button
+        type="button"
+        className="pager-btn"
+        disabled={page >= pageCount - 1}
+        onClick={() => onChange(page + 1)}
+        aria-label="Следующая страница"
+        title="Следующая страница"
+      >
+        <Icon name="chevron" size={15} />
+      </button>
+    </div>
+  );
+}
+
+/** Компактная таблица «толщина/катет → значение»: конкретные значения, без диапазонов «до/свыше», с постраничным выводом */
 function TierTable({
   rows,
   firstHeader,
@@ -18,6 +80,10 @@ function TierTable({
   onAdd,
   onRemove,
   step = "0.5",
+  pageSize = TIER_PAGE,
+  addLabel = "Добавить строку",
+  removeLabel = "Удалить строку",
+  minRows = 1,
 }: {
   rows: Record<string, unknown>[];
   firstHeader: string;
@@ -28,7 +94,26 @@ function TierTable({
   onAdd?: () => void;
   onRemove?: (i: number) => void;
   step?: string;
+  pageSize?: number;
+  addLabel?: string;
+  removeLabel?: string;
+  minRows?: number;
 }) {
+  const [page, setPage] = useState(0);
+  const prevLen = useRef(rows.length);
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const safePage = Math.min(page, pageCount - 1);
+  const start = safePage * pageSize;
+  const visible = rows.slice(start, start + pageSize);
+
+  // новая строка добавляется в конец — сразу показываем страницу с ней
+  useEffect(() => {
+    if (rows.length > prevLen.current) {
+      setPage(Math.max(0, Math.ceil(rows.length / pageSize) - 1));
+    }
+    prevLen.current = rows.length;
+  }, [rows.length, pageSize]);
+
   return (
     <>
       <table className="smeta-table coeff-table">
@@ -40,51 +125,69 @@ function TierTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
-              <td>
-                <input
-                  type="number"
-                  step={step}
-                  className={!(Number(r[firstKey]) > 0) ? "invalid" : ""}
-                  title={!(Number(r[firstKey]) > 0) ? "Должно быть больше 0 — иначе строка не сохранится" : undefined}
-                  value={r[firstKey] as number}
-                  onChange={(e) => onRowChange(i, { [firstKey]: num(e.target.value) })}
-                />
-              </td>
-              <td>
-                <input
-                  type="number"
-                  step="0.1"
-                  className={Number(r[secondKey]) < 0 ? "invalid" : ""}
-                  title={Number(r[secondKey]) < 0 ? "Значение не может быть отрицательным" : undefined}
-                  value={(r[secondKey] as number) ?? 0}
-                  onChange={(e) => onRowChange(i, { [secondKey]: num(e.target.value) })}
-                />
-              </td>
-              {(onAdd || onRemove) && (
-                <td className="mat-actions">
-                  {onRemove && (
-                    <button
-                      className="button ghost small"
-                      disabled={rows.length <= 1}
-                      title="Убрать строку"
-                      onClick={() => onRemove(i)}
-                    >
-                      −
-                    </button>
-                  )}
+          {visible.map((r, vi) => {
+            const i = start + vi;
+            return (
+              <tr key={i}>
+                <td>
+                  <input
+                    type="number"
+                    step={step}
+                    className={!(Number(r[firstKey]) > 0) ? "invalid" : ""}
+                    title={!(Number(r[firstKey]) > 0) ? "Должно быть больше 0 — иначе строка не сохранится" : undefined}
+                    value={r[firstKey] as number}
+                    onChange={(e) => onRowChange(i, { [firstKey]: num(e.target.value) })}
+                  />
                 </td>
-              )}
-            </tr>
-          ))}
+                <td>
+                  <input
+                    type="number"
+                    step="0.1"
+                    className={Number(r[secondKey]) < 0 ? "invalid" : ""}
+                    title={Number(r[secondKey]) < 0 ? "Значение не может быть отрицательным" : undefined}
+                    value={(r[secondKey] as number) ?? 0}
+                    onChange={(e) => onRowChange(i, { [secondKey]: num(e.target.value) })}
+                  />
+                </td>
+                {(onAdd || onRemove) && (
+                  <td className="mat-actions">
+                    {onRemove && (
+                      <button
+                        type="button"
+                        className="button ghost small row-remove"
+                        disabled={rows.length <= minRows}
+                        title={removeLabel}
+                        aria-label={removeLabel}
+                        onClick={() => onRemove(i)}
+                      >
+                        <Icon name="close" size={14} />
+                      </button>
+                    )}
+                  </td>
+                )}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
-      {onAdd && (
-        <button className="button secondary small" onClick={onAdd}>
-          <Icon name="plus" size={14} /> Добавить строку
-        </button>
-      )}
+      <div className="tier-footer">
+        {onAdd ? (
+          <button type="button" className="button secondary small" onClick={onAdd}>
+            <Icon name="plus" size={14} /> {addLabel}
+          </button>
+        ) : (
+          <span />
+        )}
+        <Pager
+          page={safePage}
+          pageCount={pageCount}
+          from={rows.length ? start + 1 : 0}
+          to={Math.min(start + pageSize, rows.length)}
+          total={rows.length}
+          unit="Строки"
+          onChange={setPage}
+        />
+      </div>
     </>
   );
 }
@@ -100,12 +203,86 @@ function LookupHint({ subject }: { subject: string }) {
   );
 }
 
-function Group({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
+/** Сворачиваемый раздел внутри блока настроек */
+function Collapsible({
+  title,
+  summary,
+  open,
+  onToggle,
+  children,
+}: {
+  title: string;
+  summary: string;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="tariff-group">
-      <h4>{title}</h4>
+    <div className={`collapsible ${open ? "open" : ""}`}>
+      <button type="button" className="collapsible-head" onClick={onToggle} aria-expanded={open} title={summary}>
+        <span className="collapsible-chevron">
+          <Icon name="chevron" size={16} />
+        </span>
+        <b className="collapsible-title">{title}</b>
+        <span className="collapsible-summary">{summary}</span>
+      </button>
+      {open && <div className="collapsible-body">{children}</div>}
+    </div>
+  );
+}
+
+function Group({
+  title,
+  hint,
+  summary,
+  open,
+  onToggle,
+  children,
+}: {
+  title: string;
+  hint: string;
+  summary: string;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Collapsible title={title} summary={summary} open={open} onToggle={onToggle}>
       <small className="group-hint">{hint}</small>
       {children}
+    </Collapsible>
+  );
+}
+
+/** Крупный сворачиваемый блок настроек */
+function SettingsBlock({
+  overline,
+  title,
+  summary,
+  open,
+  onToggle,
+  children,
+}: {
+  overline: string;
+  title: string;
+  summary: string;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={`component-board settings-block ${open ? "open" : ""}`}>
+      <button type="button" className="settings-block-head" onClick={onToggle} aria-expanded={open}>
+        <span className="settings-block-chevron">
+          <Icon name="chevron" size={18} />
+        </span>
+        <span className="settings-block-titles">
+          <span className="board-label">{overline}</span>
+          <b>{title}</b>
+        </span>
+        <span className="settings-block-summary">{summary}</span>
+      </button>
+      {open && <div className="settings-block-body">{children}</div>}
     </div>
   );
 }
@@ -139,6 +316,10 @@ export default function Settings() {
   const [autoSaved, setAutoSaved] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
+  const [openBlocks, setOpenBlocks] = useState<Record<string, boolean>>({});
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [openTiers, setOpenTiers] = useState<Record<string, boolean>>({});
+  const [matPage, setMatPage] = useState(0);
   const loadedRef = useRef<Settings | null>(null);
   const latestRef = useRef<Settings | null>(null);
   const dirtyRef = useRef(false);
@@ -188,6 +369,10 @@ export default function Settings() {
     setS({ ...s, tariffs: { ...s.tariffs, ...patch } });
   };
 
+  const toggleBlock = (k: string) => setOpenBlocks((o) => ({ ...o, [k]: !o[k] }));
+  const toggleGroup = (k: string) => setOpenGroups((o) => ({ ...o, [k]: !o[k] }));
+  const toggleTiers = (id: string) => setOpenTiers((o) => ({ ...o, [id]: !o[id] }));
+
   const loadModels = async () => {
     setTesting(true);
     try {
@@ -207,6 +392,7 @@ export default function Settings() {
 
   const addMaterial = () => {
     if (!s) return;
+    const nextLen = s.materials.length + 1;
     setS({
       ...s,
       materials: [
@@ -214,6 +400,8 @@ export default function Settings() {
         { id: `m${Date.now().toString(36)}`, name: "Новый материал", density: 7850, pricePerTon: 75000, noZinc: false },
       ],
     });
+    // новый материал добавляется в конец — переходим на последнюю страницу
+    setMatPage(Math.max(0, Math.ceil(nextLen / MATERIAL_PAGE) - 1));
   };
 
   const removeMaterial = (i: number) => {
@@ -225,6 +413,12 @@ export default function Settings() {
 
   if (!s) return <section className="kit-section"><p>Загрузка…</p></section>;
 
+  const tiersWord = (n: number) => `${n} ${plural(n, "толщина", "толщины", "толщин")}`;
+  const matPageCount = Math.max(1, Math.ceil(s.materials.length / MATERIAL_PAGE));
+  const safeMatPage = Math.min(matPage, matPageCount - 1);
+  const matStart = safeMatPage * MATERIAL_PAGE;
+  const visibleMaterials = s.materials.slice(matStart, matStart + MATERIAL_PAGE);
+
   return (
     <section className="kit-section">
       <div className="section-heading">
@@ -232,11 +426,19 @@ export default function Settings() {
           <span>КОНФИГУРАЦИЯ</span>
           <h2>Настройки</h2>
         </div>
-        <p>Каждый блок подписан строкой сметы, на которую он влияет. Изменения применяются к новым расчётам.</p>
+        <p>
+          Разделы сворачиваются — нажмите на заголовок, чтобы раскрыть. Изменения применяются к новым
+          расчётам и сохраняются автоматически.
+        </p>
       </div>
 
-      <div className="component-board">
-        <span className="board-label">ИИ (OPENCODE ZEN)</span>
+      <SettingsBlock
+        overline="ИИ (OPENCODE ZEN)"
+        title="Подключение и модель"
+        summary={`${s.apiKey ? "ключ сохранён" : "ключ не задан"} · модель ${DEFAULT_MODEL}`}
+        open={!!openBlocks.ai}
+        onToggle={() => toggleBlock("ai")}
+      >
         <div className="form-board params-grid">
           <div className="field-demo wide">
             <label>API-ключ</label>
@@ -261,17 +463,28 @@ export default function Settings() {
           </div>
         </div>
         <div className="smeta-actions">
-          <button className="button secondary small" disabled={testing} onClick={loadModels}>
+          <button type="button" className="button secondary small" disabled={testing} onClick={loadModels}>
             <Icon name="check" size={14} /> Проверить API
           </button>
           {testResult && <small>{testResult}</small>}
         </div>
-      </div>
+      </SettingsBlock>
 
-      <div className="component-board">
-        <span className="board-label">ТАРИФЫ ПРОИЗВОДСТВА</span>
+      <SettingsBlock
+        overline="ТАРИФЫ ПРОИЗВОДСТВА"
+        title="Цены операций и раскладки"
+        summary="6 разделов · резка, гибка, сварка, цинкование, итог, раскладка"
+        open={!!openBlocks.tariffs}
+        onToggle={() => toggleBlock("tariffs")}
+      >
         <div className="settings-groups">
-          <Group title="Лазерная резка" hint="Влияет на строку «Лазерная резка»: длина реза × цена для толщины детали + проколы. Цены задаются для конкретных толщин, строки можно добавлять и убирать">
+          <Group
+            title="Лазерная резка"
+            hint="Влияет на строку «Лазерная резка»: длина реза × цена для толщины детали + проколы. Цены задаются для конкретных толщин, строки можно добавлять и убирать"
+            summary={`${tiersWord(s.tariffs.cutPriceTiers.length)} · врезка ${fmt(s.tariffs.pierceEach)} ₽/шт`}
+            open={!!openGroups.cut}
+            onToggle={() => toggleGroup("cut")}
+          >
             <TierTable
               rows={s.tariffs.cutPriceTiers as unknown as Record<string, unknown>[]}
               firstHeader="Толщина, мм"
@@ -299,7 +512,13 @@ export default function Settings() {
             <small>Прокол — это каждый контур на детали (внешний + каждое отверстие/паз): их считаем из DXF.</small>
           </Group>
 
-          <Group title="Гибка" hint="Влияет на строку «Гибка»: количество гибов × цена для толщины детали. Чем толще металл — тем выше цена гиба">
+          <Group
+            title="Гибка"
+            hint="Влияет на строку «Гибка»: количество гибов × цена для толщины детали. Чем толще металл — тем выше цена гиба"
+            summary={tiersWord(s.tariffs.bendPriceTiers.length)}
+            open={!!openGroups.bend}
+            onToggle={() => toggleGroup("bend")}
+          >
             <TierTable
               rows={s.tariffs.bendPriceTiers as unknown as Record<string, unknown>[]}
               firstHeader="Толщина, мм"
@@ -325,7 +544,13 @@ export default function Settings() {
             <LookupHint subject="толщине листа" />
           </Group>
 
-          <Group title="Сварка" hint="Влияет на строку «Сварка»: длина швов × цена для катета шва. Цены задаются для конкретных катетов">
+          <Group
+            title="Сварка"
+            hint="Влияет на строку «Сварка»: длина швов × цена для катета шва. Цены задаются для конкретных катетов"
+            summary={`${s.tariffs.weldPriceTiers.length} ${plural(s.tariffs.weldPriceTiers.length, "катет", "катета", "катетов")}`}
+            open={!!openGroups.weld}
+            onToggle={() => toggleGroup("weld")}
+          >
             <TierTable
               rows={s.tariffs.weldPriceTiers as unknown as Record<string, unknown>[]}
               firstHeader="Катет, мм"
@@ -352,16 +577,34 @@ export default function Settings() {
             <small>Катет — размер треугольника шва (К3 = 3 мм). Если на чертеже катет не указан, в расчёте берётся 4 мм.</small>
           </Group>
 
-          <Group title="Цинкование" hint="Влияет на строку «Цинкование»: вес × цена">
+          <Group
+            title="Цинкование"
+            hint="Влияет на строку «Цинкование»: вес × цена"
+            summary={`${fmt(s.tariffs.zincPerTon)} ₽/т`}
+            open={!!openGroups.zinc}
+            onToggle={() => toggleGroup("zinc")}
+          >
             <NumField label="За тонну" unit="₽/т" value={s.tariffs.zincPerTon} onChange={(v) => updTariffs({ zincPerTon: v })} />
           </Group>
 
-          <Group title="Итог сметы" hint="Наценка добавляется к полной сумме; отход — только при расчёте металла по весу">
+          <Group
+            title="Итог сметы"
+            hint="Наценка добавляется к полной сумме; отход — только при расчёте металла по весу"
+            summary={`наценка ${fmt(s.tariffs.markupPct)}% · отход ${fmt(s.tariffs.wasteRate)}`}
+            open={!!openGroups.total}
+            onToggle={() => toggleGroup("total")}
+          >
             <NumField label="Наценка по умолчанию" unit="%" value={s.tariffs.markupPct} onChange={(v) => updTariffs({ markupPct: v })} />
             <NumField label="Отход металла (без раскладки)" unit="доля" value={s.tariffs.wasteRate} onChange={(v) => updTariffs({ wasteRate: v })} step="0.01" />
           </Group>
 
-          <Group title="Раскладка на листе" hint="Зазор по толщине — подставляется на экране расчёта автоматически. Цены задаются для конкретных толщин, строки можно добавлять и убирать">
+          <Group
+            title="Раскладка на листе"
+            hint="Зазор по толщине — подставляется на экране расчёта автоматически. Цены задаются для конкретных толщин, строки можно добавлять и убирать"
+            summary={`${tiersWord(s.tariffs.gapByThickness.length)} · лист ${fmt(s.sheet.w)}×${fmt(s.sheet.h)} мм`}
+            open={!!openGroups.nest}
+            onToggle={() => toggleGroup("nest")}
+          >
             <TierTable
               rows={s.tariffs.gapByThickness as unknown as Record<string, unknown>[]}
               firstHeader="Толщина, мм"
@@ -392,147 +635,181 @@ export default function Settings() {
             </div>
           </Group>
         </div>
-      </div>
+      </SettingsBlock>
 
-      <div className="component-board">
-        <span className="board-label">МАТЕРИАЛЫ И ЦЕНА МЕТАЛЛА</span>
+      <SettingsBlock
+        overline="МАТЕРИАЛЫ И ЦЕНА МЕТАЛЛА"
+        title="Материалы и цены по толщинам"
+        summary={`${s.materials.length} ${plural(s.materials.length, "материал", "материала", "материалов")} · цены по толщинам`}
+        open={!!openBlocks.materials}
+        onToggle={() => toggleBlock("materials")}
+      >
         <small className="group-hint">
           Влияет на строку «Металл»: вес × цена ₽/т для толщины детали. Вес считается из DXF:
           площадь × толщина × <b>плотность</b> — поэтому плотность обязательна для каждого материала.
-          Отход и раскладка — выше, в «Раскладке на листе».
+          Отход и раскладка — в разделе «Тарифы производства».
         </small>
-        <table className="smeta-table materials-table">
-          <thead>
-            <tr>
-              <th>Материал</th>
-              <th>Толщина, мм</th>
-              <th>Цена, ₽/т</th>
-              <th>Без цинка</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {s.materials.map((m) => {
-              const hasTiers = !!m.priceTiers?.length;
-              const rows = hasTiers ? m.priceTiers! : [{ thicknessMm: 0, pricePerTon: m.pricePerTon }];
-              const idxOf = s.materials.indexOf(m);
-              return rows.map((t, ti) => (
-                <tr key={m.id + "-" + ti}>
-                  {ti === 0 && (
-                    <td rowSpan={rows.length} className="mat-cell">
-                      <input
-                        value={m.name}
-                        onChange={(e) => updMaterial(idxOf, { name: e.target.value })}
-                      />
-                      <div className="density-field">
-                        <small>Плотность, кг/м³</small>
-                        <input
-                          type="number"
-                          value={m.density}
-                          onChange={(e) => updMaterial(idxOf, { density: num(e.target.value) })}
-                        />
-                      </div>
-                    </td>
-                  )}
-                  <td>
-                    {hasTiers ? (
-                      <input
-                        type="number"
-                        step="0.5"
-                        className={!(t.thicknessMm > 0) ? "invalid" : ""}
-                        title={!(t.thicknessMm > 0) ? "Должно быть больше 0 — иначе строка не сохранится" : undefined}
-                        value={t.thicknessMm}
-                        onChange={(e) => {
-                          const next = m.priceTiers!.map((x, xi) =>
-                            xi === ti ? { ...x, thicknessMm: num(e.target.value) } : x,
-                          );
-                          updMaterial(idxOf, { priceTiers: next });
-                        }}
-                      />
-                    ) : (
-                      <span className="mat-any">любая толщина</span>
-                    )}
-                  </td>
-                  <td>
-                    {hasTiers ? (
-                      <input
-                        type="number"
-                        className={t.pricePerTon < 0 ? "invalid" : ""}
-                        value={t.pricePerTon}
-                        onChange={(e) => {
-                          const next = m.priceTiers!.map((x, xi) =>
-                            xi === ti ? { ...x, pricePerTon: num(e.target.value) } : x,
-                          );
-                          updMaterial(idxOf, { priceTiers: next });
-                        }}
-                      />
-                    ) : (
-                      <input
-                        type="number"
-                        className={m.pricePerTon < 0 ? "invalid" : ""}
-                        value={m.pricePerTon}
-                        onChange={(e) => updMaterial(idxOf, { pricePerTon: num(e.target.value) })}
-                      />
-                    )}
-                  </td>
-                  {ti === 0 && (
-                    <td rowSpan={rows.length}>
+
+        {visibleMaterials.length === 0 && (
+          <div className="materials-empty">Материалов пока нет — нажмите «Добавить материал».</div>
+        )}
+
+        {visibleMaterials.map((m, vi) => {
+          const idxOf = matStart + vi;
+          const hasTiers = !!m.priceTiers?.length;
+          const tiers = hasTiers ? m.priceTiers! : [];
+          const prices = tiers.map((t) => t.pricePerTon);
+          const min = prices.length ? Math.min(...prices) : m.pricePerTon;
+          const max = prices.length ? Math.max(...prices) : m.pricePerTon;
+          const isOpen = !!openTiers[m.id];
+          return (
+            <div className="material-card" key={m.id}>
+              <div className="material-head">
+                <div className="field-demo material-name">
+                  <label>Материал</label>
+                  <div className="text-field">
+                    <input
+                      value={m.name}
+                      onChange={(e) => updMaterial(idxOf, { name: e.target.value })}
+                      aria-label="Название материала"
+                    />
+                  </div>
+                </div>
+                <div className="field-demo material-density">
+                  <label>Плотность, кг/м³</label>
+                  <div className="text-field">
+                    <input
+                      type="number"
+                      value={m.density}
+                      onChange={(e) => updMaterial(idxOf, { density: num(e.target.value) })}
+                      aria-label="Плотность материала"
+                    />
+                    <b>кг/м³</b>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className={`material-nozinc ${m.noZinc ? "checked" : ""}`}
+                  onClick={() => updMaterial(idxOf, { noZinc: !m.noZinc })}
+                  aria-pressed={m.noZinc}
+                  title="Материал не покрывается цинкованием (нержавейка, алюминий)"
+                >
+                  <span className={`checkbox ${m.noZinc ? "checked" : ""}`}>
+                    {m.noZinc && <Icon name="check" size={13} />}
+                  </span>
+                  <span>Без цинкования</span>
+                </button>
+                <button
+                  type="button"
+                  className="button ghost small material-remove"
+                  title="Удалить материал"
+                  aria-label={`Удалить материал ${m.name}`}
+                  onClick={() => removeMaterial(idxOf)}
+                >
+                  <Icon name="close" size={14} /> Удалить
+                </button>
+              </div>
+
+              <div className="material-prices">
+                {hasTiers ? (
+                  <>
+                    <div className="material-price-row">
+                      <span>
+                        Цены по толщинам: <b>{tiers.length}</b>{" "}
+                        {plural(tiers.length, "значение", "значения", "значений")} ·{" "}
+                        {min === max ? `${fmt(min)} ₽/т` : `${fmt(min)}–${fmt(max)} ₽/т`}
+                      </span>
                       <button
-                        className={`checkbox ${m.noZinc ? "checked" : ""}`}
-                        onClick={() => updMaterial(idxOf, { noZinc: !m.noZinc })}
-                        aria-label="Без цинкования"
+                        type="button"
+                        className="button secondary small"
+                        onClick={() => toggleTiers(m.id)}
                       >
-                        {m.noZinc && <Icon name="check" size={13} />}
+                        {isOpen ? "Скрыть цены" : "Изменить цены"}
                       </button>
-                    </td>
-                  )}
-                  <td className="mat-actions">
-                    {ti === rows.length - 1 && (
-                      <button
-                        className="button ghost small"
-                        title="Добавить цену по толщине"
-                        onClick={() =>
+                    </div>
+                    {isOpen && (
+                      <TierTable
+                        rows={tiers as unknown as Record<string, unknown>[]}
+                        firstHeader="Толщина, мм"
+                        secondHeader="Цена, ₽/т"
+                        firstKey="thicknessMm"
+                        secondKey="pricePerTon"
+                        minRows={0}
+                        addLabel="Добавить толщину"
+                        removeLabel="Удалить толщину"
+                        onRowChange={(i, patch) =>
+                          updMaterial(idxOf, {
+                            priceTiers: m.priceTiers!.map((x, xi) =>
+                              xi === i ? { ...x, ...patch } : x,
+                            ),
+                          })
+                        }
+                        onAdd={() =>
                           updMaterial(idxOf, {
                             priceTiers: addPriceTier(m.priceTiers, m.pricePerTon),
                           })
                         }
-                      >
-                        <Icon name="plus" size={14} />
-                      </button>
-                    )}
-                    {hasTiers && (
-                      <button
-                        className="button ghost small"
-                        title="Убрать эту толщину"
-                        onClick={() => {
-                          const next = m.priceTiers!.filter((_, xi) => xi !== ti);
+                        onRemove={(i) => {
+                          const next = m.priceTiers!.filter((_, xi) => xi !== i);
                           updMaterial(idxOf, { priceTiers: next.length ? next : undefined });
                         }}
-                      >
-                        −
-                      </button>
+                      />
                     )}
-                    {ti === 0 && (
-                      <button className="button ghost small" onClick={() => removeMaterial(idxOf)}>
-                        <Icon name="close" size={14} />
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ));
-            })}
-          </tbody>
-        </table>
-        <button className="button secondary small" onClick={addMaterial}>
-          <Icon name="plus" size={14} /> Добавить материал
-        </button>
+                  </>
+                ) : (
+                  <div className="material-price-row">
+                    <div className="field-demo material-base-price">
+                      <label>Цена за тонну (для любой толщины)</label>
+                      <div className="text-field">
+                        <input
+                          type="number"
+                          className={m.pricePerTon < 0 ? "invalid" : ""}
+                          value={m.pricePerTon}
+                          onChange={(e) => updMaterial(idxOf, { pricePerTon: num(e.target.value) })}
+                        />
+                        <b>₽/т</b>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      title="Задать разные цены для конкретных толщин"
+                      onClick={() => {
+                        updMaterial(idxOf, { priceTiers: addPriceTier(m.priceTiers, m.pricePerTon) });
+                        setOpenTiers((o) => ({ ...o, [m.id]: true }));
+                      }}
+                    >
+                      <Icon name="plus" size={14} /> Задать цены по толщинам
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+
+        <div className="tier-footer">
+          <button type="button" className="button secondary small" onClick={addMaterial}>
+            <Icon name="plus" size={14} /> Добавить материал
+          </button>
+          <Pager
+            page={safeMatPage}
+            pageCount={matPageCount}
+            from={matStart + 1}
+            to={Math.min(matStart + MATERIAL_PAGE, s.materials.length)}
+            total={s.materials.length}
+            unit="Материалы"
+            onChange={setMatPage}
+          />
+        </div>
+
         <small className="range-hint">
-          Как считается: для каждой детали берётся цена для её толщины из таблицы материала (см. строку «Материал» на экране расчёта).
-          Если толщины в таблице нет — по ближайшей (при равенстве — более толстой). Кнопка «+» добавляет цену для следующей толщины.
-          Толщина должна быть больше 0, цена — не отрицательной, иначе строка не сохранится.
+          Как считается: для каждой детали берётся цена для её толщины из таблицы материала (см. строку
+          «Материал» на экране расчёта). Если толщины в таблице нет — по ближайшей (при равенстве — более
+          толстой). Кнопка «Добавить толщину» добавляет цену для следующей стандартной толщины. Толщина
+          должна быть больше 0, цена — не отрицательной, иначе строка не сохранится.
         </small>
-        <small className="group-hint">Цены задаются для конкретных толщин; строки можно добавлять и убирать.</small>
-      </div>
+      </SettingsBlock>
 
       <div className="component-board save-bar">
         <small className="success-text">
