@@ -62,6 +62,17 @@ if (rel.ok) {
 }
 
 // 2. Файлы для загрузки: локальное имя → имя ассета на GitHub (только ASCII)
+const required = [`Raschet-Setup-${version}.exe`, "latest.yml"];
+const missing = required.filter((n) => !fs.existsSync(path.join(releaseDir, n)));
+if (missing.length) {
+  console.error(`В папке release нет обязательных файлов: ${missing.join(", ")}`);
+  process.exit(1);
+}
+const yml = fs.readFileSync(path.join(releaseDir, "latest.yml"), "utf8");
+if (!yml.includes(`version: ${version}`) || !yml.includes(`Raschet-Setup-${version}.exe`)) {
+  console.error("latest.yml не соответствует версии " + version);
+  process.exit(1);
+}
 const candidates = [
   [`Raschet-Setup-${version}.exe`, `Raschet-Setup-${version}.exe`],
   [`Raschet-Setup-${version}.exe.blockmap`, `Raschet-Setup-${version}.exe.blockmap`],
@@ -70,18 +81,15 @@ const candidates = [
 const files = candidates
   .map(([local, asset]) => ({ file: path.join(releaseDir, local), asset }))
   .filter((f) => fs.existsSync(f.file));
-// портативный exe: сначала «Расчёт.exe», иначе версионированный «Расчёт-<версия>.exe»
-// (нужен, если старый портативный файл ещё запущен и занят Windows)
-for (const name of ["Расчёт.exe", `Расчёт-${version}.exe`]) {
+// портативный exe: СНАЧАЛА версионированный «Расчёт-<версия>.exe» (он есть, когда старый
+// «Расчёт.exe» занят запущенной портативной программой и не может быть перезаписан),
+// и только потом обычный «Расчёт.exe»
+for (const name of [`Расчёт-${version}.exe`, "Расчёт.exe"]) {
   const file = path.join(releaseDir, name);
   if (fs.existsSync(file)) {
     files.push({ file, asset: `Raschet-Portable-${version}.exe` });
     break;
   }
-}
-if (!files.length) {
-  console.error("В папке release нет файлов для публикации");
-  process.exit(1);
 }
 
 // 3. Загрузка (одноимённые ассеты заменяются)

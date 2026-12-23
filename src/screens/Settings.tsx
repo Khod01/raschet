@@ -347,6 +347,8 @@ export default function Settings() {
           setTimeout(() => setAutoSaved(false), 2000);
         })
         .catch(() => {
+          // несохранённые изменения остаются «грязными» — уход с экрана попробует записать их ещё раз
+          dirtyRef.current = true;
           setSaveFailed(true);
           setAutoSaved(false);
         });
@@ -420,12 +422,14 @@ export default function Settings() {
     return (
       <section className="kit-section">
         {loadFailed ? (
-          <p className="error-text">
-            Не удалось загрузить настройки.{" "}
-            <button type="button" className="button secondary small" onClick={() => setReloadKey((k) => k + 1)}>
-              Повторить
-            </button>
-          </p>
+          <div className="component-board">
+            <small className="error-text">
+              Не удалось загрузить настройки.{" "}
+              <button type="button" className="button secondary small" onClick={() => setReloadKey((k) => k + 1)}>
+                Повторить
+              </button>
+            </small>
+          </div>
         ) : (
           <p>Загрузка…</p>
         )}

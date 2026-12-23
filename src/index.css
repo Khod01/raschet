@@ -1337,7 +1337,7 @@ footer > span {
 .smeta-table th { color: #69746E; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
 .smeta-table td:last-child, .smeta-table th:last-child { text-align: right; }
 .coeff-table input { width: 90px; }
-.coeff-table input.invalid { border-color: #c0392b; background: rgba(192, 57, 43, 0.06); }
+.coeff-table input.invalid, .material-base-price input.invalid { border-color: #c0392b; background: rgba(192, 57, 43, 0.06); }
 .coeff-table td:first-child input { width: auto; }
 .markup-field { max-width: 220px; }
 .smeta-total { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-top: 8px; }
@@ -1447,7 +1447,8 @@ html[data-theme="dark"] .metrics div { border-bottom-color: rgba(160, 180, 170, 
 html[data-theme="dark"] .smeta-table th,
 html[data-theme="dark"] .smeta-table td { border-bottom-color: rgba(160, 180, 170, 0.2); }
 html[data-theme="dark"] .smeta-table input { border: 1px solid var(--border); border-radius: 6px; color: var(--text); background: var(--input-bg); }
-html[data-theme="dark"] .coeff-table input.invalid { border-color: #e06c5a; background: rgba(224, 108, 90, 0.14); }
+html[data-theme="dark"] .coeff-table input.invalid,
+html[data-theme="dark"] .material-base-price input.invalid { border-color: #e06c5a; background: rgba(224, 108, 90, 0.14); }
 
 /* поля ввода */
 html[data-theme="dark"] .select-field,
