@@ -134,3 +134,52 @@ for (const { file, asset: name } of files) {
 }
 
 console.log(`Готово: https://github.com/${OWNER}/${REPO}/releases/tag/${tag}`);
+
+// 4. Чистка локальной папки release: оставляем только текущий релиз и предыдущий.
+const parseVer = (v) =>
+  String(v).replace(/^v/, "").split(".").map((n) => Number(n) || 0);
+const cmpVer = (a, b) => {
+  const x = parseVer(a);
+  const y = parseVer(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+  }
+  return 0;
+};
+try {
+  const listRes = await api(`/repos/${OWNER}/${REPO}/releases?per_page=30`);
+  if (!listRes.ok) throw new Error(`HTTP ${listRes.status}`);
+  const releases = await listRes.json();
+  const prev =
+    releases
+      .filter((r) => !r.draft && r.tag_name !== tag && /^v?\d+\.\d+\.\d+$/.test(r.tag_name))
+      .map((r) => r.tag_name.replace(/^v/, ""))
+      .filter((v) => cmpVer(v, version) < 0)
+      .sort((a, b) => cmpVer(b, a))[0] ?? null;
+  if (!prev) {
+    console.log("Предыдущий релиз не найден — локальные старые файлы не удаляю");
+  } else {
+    const keep = new Set([
+      "latest.yml",
+      `Raschet-Setup-${version}.exe`,
+      `Raschet-Setup-${version}.exe.blockmap`,
+      `Raschet-Portable-${version}.exe`,
+      "Расчёт.exe",
+      `Расчёт-${version}.exe`,
+      `Raschet-Setup-${prev}.exe`,
+      `Raschet-Setup-${prev}.exe.blockmap`,
+      `Raschet-Portable-${prev}.exe`,
+      `Расчёт-${prev}.exe`,
+    ]);
+    const artifact =
+      /^(Raschet-Setup-\d+\.\d+\.\d+\.exe(\.blockmap)?|Raschet-Portable-\d+\.\d+\.\d+\.exe|Расчёт-\d+\.\d+\.\d+\.exe|.*\.nsis\.7z|builder-debug\.yml)$/;
+    for (const name of fs.readdirSync(releaseDir)) {
+      if (keep.has(name) || !artifact.test(name)) continue;
+      fs.rmSync(path.join(releaseDir, name), { force: true });
+      console.log(`  удалён локальный старый файл ${name}`);
+    }
+    console.log(`Локально оставлены релизы ${version} (текущий) и ${prev} (предыдущий)`);
+  }
+} catch (err) {
+  console.warn("Не удалось выполнить чистку release:", err.message);
+}
