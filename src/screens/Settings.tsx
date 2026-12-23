@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import { addPriceTier, addTierRow, removeTierRow, STD_LEGS, STD_THICKNESSES } from "../core/calc";
 import type { Material, Tariffs } from "../core/types";
+import { pageBounds, plural } from "../core/paging";
 import { DEFAULT_MODEL } from "../core/defaults";
 import type { Settings } from "../core/store";
 
@@ -10,14 +11,6 @@ const num = (v: string) => (Number.isFinite(parseFloat(v.replace(",", "."))) ? p
 /** Сколько строк таблицы и сколько материалов показывать на одной странице */
 const TIER_PAGE = 6;
 const MATERIAL_PAGE = 4;
-
-function plural(n: number, one: string, few: string, many: string): string {
-  const mod10 = n % 10;
-  const mod100 = n % 100;
-  if (mod10 === 1 && mod100 !== 11) return one;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
-  return many;
-}
 
 function Pager({
   page,
@@ -101,10 +94,8 @@ function TierTable({
 }) {
   const [page, setPage] = useState(0);
   const prevLen = useRef(rows.length);
-  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
-  const safePage = Math.min(page, pageCount - 1);
-  const start = safePage * pageSize;
-  const visible = rows.slice(start, start + pageSize);
+  const { pageCount, page: safePage, start, end } = pageBounds(rows.length, page, pageSize);
+  const visible = rows.slice(start, end);
 
   // новая строка добавляется в конец — сразу показываем страницу с ней
   useEffect(() => {
@@ -182,7 +173,7 @@ function TierTable({
           page={safePage}
           pageCount={pageCount}
           from={rows.length ? start + 1 : 0}
-          to={Math.min(start + pageSize, rows.length)}
+          to={end}
           total={rows.length}
           unit="Строки"
           onChange={setPage}
@@ -314,6 +305,9 @@ function NumField({
 export default function Settings() {
   const [s, setS] = useState<Settings | null>(null);
   const [autoSaved, setAutoSaved] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [openBlocks, setOpenBlocks] = useState<Record<string, boolean>>({});
@@ -325,12 +319,16 @@ export default function Settings() {
   const dirtyRef = useRef(false);
 
   useEffect(() => {
-    window.api.settings.get().then((loaded) => {
-      loadedRef.current = loaded;
-      latestRef.current = loaded;
-      setS(loaded);
-    });
-  }, []);
+    setLoadFailed(false);
+    window.api.settings
+      .get()
+      .then((loaded) => {
+        loadedRef.current = loaded;
+        latestRef.current = loaded;
+        setS(loaded);
+      })
+      .catch(() => setLoadFailed(true));
+  }, [reloadKey]);
 
   // автосохранение: любое изменение применяется автоматически (пауза 600 мс после последнего)
   useEffect(() => {
@@ -340,11 +338,18 @@ export default function Settings() {
     dirtyRef.current = true;
     const t = setTimeout(() => {
       dirtyRef.current = false;
-      window.api.settings.set(s).then(() => {
-        loadedRef.current = s;
-        setAutoSaved(true);
-        setTimeout(() => setAutoSaved(false), 2000);
-      });
+      window.api.settings
+        .set(s)
+        .then(() => {
+          loadedRef.current = s;
+          setSaveFailed(false);
+          setAutoSaved(true);
+          setTimeout(() => setAutoSaved(false), 2000);
+        })
+        .catch(() => {
+          setSaveFailed(true);
+          setAutoSaved(false);
+        });
     }, 600);
     return () => clearTimeout(t);
   }, [s]);
@@ -354,7 +359,7 @@ export default function Settings() {
     return () => {
       if (dirtyRef.current && latestRef.current) {
         dirtyRef.current = false;
-        window.api.settings.set(latestRef.current);
+        window.api.settings.set(latestRef.current).catch(() => {});
       }
     };
   }, []);
@@ -411,13 +416,29 @@ export default function Settings() {
 
   const fmt = (x: number) => x.toLocaleString("ru-RU");
 
-  if (!s) return <section className="kit-section"><p>Загрузка…</p></section>;
+  if (!s) {
+    return (
+      <section className="kit-section">
+        {loadFailed ? (
+          <p className="error-text">
+            Не удалось загрузить настройки.{" "}
+            <button type="button" className="button secondary small" onClick={() => setReloadKey((k) => k + 1)}>
+              Повторить
+            </button>
+          </p>
+        ) : (
+          <p>Загрузка…</p>
+        )}
+      </section>
+    );
+  }
 
   const tiersWord = (n: number) => `${n} ${plural(n, "толщина", "толщины", "толщин")}`;
-  const matPageCount = Math.max(1, Math.ceil(s.materials.length / MATERIAL_PAGE));
-  const safeMatPage = Math.min(matPage, matPageCount - 1);
-  const matStart = safeMatPage * MATERIAL_PAGE;
-  const visibleMaterials = s.materials.slice(matStart, matStart + MATERIAL_PAGE);
+  const matBounds = pageBounds(s.materials.length, matPage, MATERIAL_PAGE);
+  const matPageCount = matBounds.pageCount;
+  const safeMatPage = matBounds.page;
+  const matStart = matBounds.start;
+  const visibleMaterials = s.materials.slice(matBounds.start, matBounds.end);
 
   return (
     <section className="kit-section">
@@ -722,6 +743,7 @@ export default function Settings() {
                       <button
                         type="button"
                         className="button secondary small"
+                        aria-expanded={isOpen}
                         onClick={() => toggleTiers(m.id)}
                       >
                         {isOpen ? "Скрыть цены" : "Изменить цены"}
@@ -795,8 +817,8 @@ export default function Settings() {
           <Pager
             page={safeMatPage}
             pageCount={matPageCount}
-            from={matStart + 1}
-            to={Math.min(matStart + MATERIAL_PAGE, s.materials.length)}
+            from={matBounds.start + 1}
+            to={matBounds.end}
             total={s.materials.length}
             unit="Материалы"
             onChange={setMatPage}
@@ -812,9 +834,11 @@ export default function Settings() {
       </SettingsBlock>
 
       <div className="component-board save-bar">
-        <small className="success-text">
-          <Icon name="check" size={14} /> Настройки применяются автоматически сразу после изменения
-          {autoSaved && " — сохранено"}
+        <small className={saveFailed ? "error-text" : "success-text"}>
+          <Icon name={saveFailed ? "close" : "check"} size={14} />{" "}
+          {saveFailed
+            ? "Не удалось сохранить настройки — проверьте доступ к диску и измените поле ещё раз"
+            : `Настройки применяются автоматически сразу после изменения${autoSaved ? " — сохранено" : ""}`}
         </small>
       </div>
     </section>

@@ -1337,7 +1337,7 @@ footer > span {
 .smeta-table th { color: #69746E; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
 .smeta-table td:last-child, .smeta-table th:last-child { text-align: right; }
 .coeff-table input { width: 90px; }
-.coeff-table input.invalid, .materials-table input.invalid { border-color: #c0392b; background: rgba(192, 57, 43, 0.06); }
+.coeff-table input.invalid { border-color: #c0392b; background: rgba(192, 57, 43, 0.06); }
 .coeff-table td:first-child input { width: auto; }
 .markup-field { max-width: 220px; }
 .smeta-total { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-top: 8px; }
@@ -1346,21 +1346,12 @@ footer > span {
 .save-bar { display: flex; align-items: center; gap: 12px; }
 .history-search { max-width: 360px; margin-bottom: 16px; }
 .field-demo.wide { grid-column: 1 / -1; }
-.materials-table .mat-cell { vertical-align: top; }
 .range-hint { display: block; margin: 8px 0; color: #45514b; font-size: 12.5px; }
-.mat-any { color: #69746E; font-size: 12.5px; }
-.materials-table .mat-cell input { margin-bottom: 6px; }
-.density-field { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
-.density-field small { font-size: 11px; color: #69746E; }
-.density-field input { width: 110px !important; }
 .mat-actions { white-space: nowrap; text-align: right !important; }
 .mat-actions .button { margin-left: 4px; }
 
 /* ===== Настройки: компактные группы ===== */
 .settings-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
-.tariff-group { border: 1px solid rgba(105,116,110,0.3); border-radius: 8px; padding: 12px 14px; background: rgba(105,116,110,0.06); }
-.tariff-group h4 { margin: 0 0 2px; font-size: 14px; }
-.tariff-group .group-hint { display: block; margin-bottom: 10px; }
 .group-hint { color: #45514b; font-size: 12.5px; }
 .nest-panel { display: grid; grid-template-columns: minmax(280px, 420px) 1fr; gap: 20px; align-items: center; margin-top: 12px; }
 .nest-svg { width: 100%; height: auto; background: #101815; border-radius: 8px; }
@@ -1433,7 +1424,6 @@ html[data-theme="dark"] .example-card { border-color: var(--border); background:
 html[data-theme="dark"] .example-card { box-shadow: 0 8px 25px rgba(0, 0, 0, 0.3); }
 html[data-theme="dark"] .dark-card { border-color: var(--border); background: #101815; }
 html[data-theme="dark"] .dark-card .card-overline { color: #77847d; }
-html[data-theme="dark"] .tariff-group { border-color: var(--border); background: rgba(255, 255, 255, 0.03); }
 
 /* подписи и тексты */
 html[data-theme="dark"] .overline,
@@ -1448,19 +1438,16 @@ html[data-theme="dark"] .field-demo > small { color: var(--muted) !important; }
 html[data-theme="dark"] .field-demo > label { color: #dbe5df; }
 html[data-theme="dark"] .group-hint,
 html[data-theme="dark"] .range-hint { color: var(--text-2); }
-html[data-theme="dark"] .mat-any,
 html[data-theme="dark"] .metrics span,
 html[data-theme="dark"] .smeta-total span,
 html[data-theme="dark"] .smeta-table th,
-html[data-theme="dark"] .density-field small,
 html[data-theme="dark"] .sheet-info { color: var(--muted); }
 html[data-theme="dark"] .sheet-info b { color: var(--text); }
 html[data-theme="dark"] .metrics div { border-bottom-color: rgba(160, 180, 170, 0.2); }
 html[data-theme="dark"] .smeta-table th,
 html[data-theme="dark"] .smeta-table td { border-bottom-color: rgba(160, 180, 170, 0.2); }
 html[data-theme="dark"] .smeta-table input { border: 1px solid var(--border); border-radius: 6px; color: var(--text); background: var(--input-bg); }
-html[data-theme="dark"] .coeff-table input.invalid,
-html[data-theme="dark"] .materials-table input.invalid { border-color: #e06c5a; background: rgba(224, 108, 90, 0.14); }
+html[data-theme="dark"] .coeff-table input.invalid { border-color: #e06c5a; background: rgba(224, 108, 90, 0.14); }
 
 /* поля ввода */
 html[data-theme="dark"] .select-field,
@@ -1547,11 +1534,21 @@ html[data-theme="dark"] .footer-brand small { color: var(--muted); }
 
 .materials-empty { margin: 10px 0; padding: 14px; border: 1px dashed rgba(105, 116, 110, 0.4); border-radius: 8px; color: #69746e; font-size: 13px; }
 .material-card { margin: 10px 0; padding: 12px 14px; border: 1px solid rgba(105, 116, 110, 0.3); border-radius: 8px; background: rgba(105, 116, 110, 0.05); }
-.material-head { display: grid; grid-template-columns: minmax(180px, 1.6fr) minmax(140px, 1fr) auto auto; gap: 12px; align-items: end; }
+.material-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.material-head .material-name { flex: 1 1 180px; min-width: 0; }
+.material-head .material-density { flex: 1 1 140px; min-width: 0; }
+.material-head .material-nozinc,
+.material-head .material-remove { flex: 0 0 auto; }
 .material-nozinc { height: 42px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #dce2dd; border-radius: 7px; color: #48554d; background: #fafbfa; font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; transition: 0.15s ease; }
 .material-nozinc:hover { border-color: #a7b2aa; }
 .material-nozinc.checked { border-color: #92aa4a; background: #f4f9e6; }
 .material-head .material-remove { height: 42px; padding: 0 12px; }
+html[data-theme="dark"] .settings-block-head:focus-visible,
+html[data-theme="dark"] .collapsible-head:focus-visible,
+html[data-theme="dark"] .pager-btn:focus-visible,
+html[data-theme="dark"] .material-nozinc:focus-visible,
+html[data-theme="dark"] .material-remove:focus-visible,
+html[data-theme="dark"] .row-remove:focus-visible { box-shadow: inset 0 0 0 2px #c8f15a; }
 .material-prices { margin-top: 10px; }
 .material-price-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; color: #45514b; font-size: 13px; }
 .material-price-row > span { padding-bottom: 9px; }
@@ -1581,10 +1578,17 @@ html[data-theme="dark"] .material-nozinc:hover { border-color: #3c5346; }
 html[data-theme="dark"] .material-nozinc.checked { border-color: #90aa3b; background: rgba(200, 241, 90, 0.1); }
 html[data-theme="dark"] .material-price-row { color: var(--text-2); }
 
-@media (max-width: 900px) {
-  .settings-block-head { flex-wrap: wrap; padding: 16px 18px; }
+/* видимый фокус клавиатуры у кнопок-заголовков и элементов настроек (общий outline снят) */
+.settings-block-head:focus-visible,
+.collapsible-head:focus-visible,
+.pager-btn:focus-visible,
+.material-nozinc:focus-visible,
+.material-remove:focus-visible,
+.row-remove:focus-visible { outline: none; box-shadow: inset 0 0 0 2px #92aa4a; }
+
+/* окно может быть узким (минимум 1000 px): 1200 реальных пикселей с учётом zoom 1.15 */
+@media (max-width: 1200px) {
+  .settings-block-head { flex-wrap: wrap; padding: 16px 18px; row-gap: 6px; }
   .settings-block-summary { width: 100%; margin-left: 0; padding-left: 32px; text-align: left; }
   .settings-block-body { padding: 16px 18px 20px; }
-  .material-head { grid-template-columns: 1fr 1fr; }
-  .material-head .material-remove { justify-self: start; }
 }

@@ -66,11 +66,19 @@ const candidates = [
   [`Raschet-Setup-${version}.exe`, `Raschet-Setup-${version}.exe`],
   [`Raschet-Setup-${version}.exe.blockmap`, `Raschet-Setup-${version}.exe.blockmap`],
   ["latest.yml", "latest.yml"],
-  ["Расчёт.exe", `Raschet-Portable-${version}.exe`],
 ];
 const files = candidates
   .map(([local, asset]) => ({ file: path.join(releaseDir, local), asset }))
   .filter((f) => fs.existsSync(f.file));
+// портативный exe: сначала «Расчёт.exe», иначе версионированный «Расчёт-<версия>.exe»
+// (нужен, если старый портативный файл ещё запущен и занят Windows)
+for (const name of ["Расчёт.exe", `Расчёт-${version}.exe`]) {
+  const file = path.join(releaseDir, name);
+  if (fs.existsSync(file)) {
+    files.push({ file, asset: `Raschet-Portable-${version}.exe` });
+    break;
+  }
+}
 if (!files.length) {
   console.error("В папке release нет файлов для публикации");
   process.exit(1);
