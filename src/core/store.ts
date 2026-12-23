@@ -2,10 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Material, Tariffs } from "./types";
 import { defaultTariffs, defaultMaterials, defaultSheet, DEFAULT_MODEL } from "./defaults";
-
-// реэкспорт для обратной совместимости (тесты, экран настроек)
-export { DEFAULT_MODEL };
 import { encryptSecret, decryptSecret } from "./crypto";
+
+// реэкспорт для обратной совместимости (тесты)
+export { DEFAULT_MODEL };
 
 /** Маска ключа, которую видит интерфейс вместо реального ключа */
 export const KEY_MASK = "••••••••";

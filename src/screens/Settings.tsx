@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import { addPriceTier, insertBeforeLast, materialPrice, nextThreshold, removeRow } from "../core/calc";
 import type { Material, Tariffs } from "../core/types";
-import { DEFAULT_MODEL } from "../core/defaults";
+import { DEFAULT_MODEL, defaultTariffs } from "../core/defaults";
 import type { Settings } from "../core/store";
-import { defaultTariffs } from "../core/defaults";
 
 const num = (v: string) => (Number.isFinite(parseFloat(v.replace(",", "."))) ? parseFloat(v.replace(",", ".")) : 0);
 
