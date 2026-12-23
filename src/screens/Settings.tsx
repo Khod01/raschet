@@ -276,7 +276,7 @@ export default function Settings() {
           <div className="field-demo wide">
             <label>Модель</label>
             <div className="text-field"><input value={DEFAULT_MODEL} disabled /></div>
-            <small>Модель фиксируется разработчиком — бесплатная DeepSeek, читает чертежи.</small>
+            <small>Модель фиксируется разработчиком — GPT-6 Luna: быстро и точно читает чертежи.</small>
           </div>
         </div>
         <div className="smeta-actions">
