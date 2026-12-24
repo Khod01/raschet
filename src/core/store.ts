@@ -66,8 +66,14 @@ function expandOldRanges(
   return out;
 }
 
-/** Таблицы нового формата: оставляем строки с числовым ключом > 0, сортируем по возрастанию, дубли убираем */
-function normalizeExactRows(rows: unknown[] | undefined, key: string, valueKey: string): Row[] {
+/** Таблицы нового формата: оставляем строки с числовым ключом > 0, сортируем по возрастанию, дубли убираем.
+ *  textKeys — необязательные справочные текстовые поля (например катет шва), сохраняются как есть (trim, до 60 символов). */
+function normalizeExactRows(
+  rows: unknown[] | undefined,
+  key: string,
+  valueKey: string,
+  textKeys: string[] = [],
+): Row[] {
   const out: Row[] = [];
   for (const r of Array.isArray(rows) ? rows : []) {
     if (!r || typeof r !== "object") continue;
@@ -75,7 +81,13 @@ function normalizeExactRows(rows: unknown[] | undefined, key: string, valueKey: 
     const k = toNum(rec[key]);
     const v = toNum(rec[valueKey]);
     if (Number.isFinite(k) && k > 0 && Number.isFinite(v) && v >= 0) {
-      out.push({ [key]: k, [valueKey]: v });
+      const row: Row = { [key]: k, [valueKey]: v };
+      for (const tk of textKeys) {
+        const raw = rec[tk];
+        const text = typeof raw === "string" ? raw.trim().slice(0, 60) : "";
+        if (text) row[tk] = text;
+      }
+      out.push(row);
     }
   }
   out.sort((a, b) => (a[key] as number) - (b[key] as number));
@@ -182,6 +194,7 @@ function migrateMaterials(materials: Material[], tariffs: Tariffs, prevSchema: n
     tariffs.weldPriceTiers as unknown as Row[],
     "thicknessMm",
     "pricePerMeter",
+    ["legLabel"],
   );
   const isNewFormat = prevSchema >= SCHEMA_VERSION;
   return (Array.isArray(materials) ? materials : [])
@@ -195,6 +208,7 @@ function migrateMaterials(materials: Material[], tariffs: Tariffs, prevSchema: n
             Array.isArray(raw.weldPriceTiers) ? raw.weldPriceTiers : [],
             "thicknessMm",
             "pricePerMeter",
+            ["legLabel"],
           )
         : [];
       const weldRows = (ownWeld.length ? ownWeld : globalWeld) as unknown as Material["weldPriceTiers"];
@@ -358,10 +372,11 @@ function migrateTariffs(stored: Partial<Tariffs> | undefined, d: Tariffs, prevSc
       Array.isArray(weldRaw) ? weldRaw : undefined,
       "thicknessMm",
       "pricePerMeter",
+      ["legLabel"],
     );
     weldPriceTiers = rows.length
       ? rows
-      : normalizeExactRows(weldFallback, "thicknessMm", "pricePerMeter");
+      : normalizeExactRows(weldFallback, "thicknessMm", "pricePerMeter", ["legLabel"]);
   } else if (!Array.isArray(weldRaw) || !weldRaw.length) {
     weldPriceTiers = normalizeExactRows(weldFallback, "thicknessMm", "pricePerMeter");
   } else {

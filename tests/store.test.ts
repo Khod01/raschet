@@ -544,6 +544,25 @@ describe("settings", () => {
     expect(text).not.toContain("bendEach");
   });
 
+  it("катет шва — справочная подпись строки: сохраняется, обрезается и не влияет на цену", () => {
+    const s = getSettings(db);
+    s.materials[0].weldPriceTiers = [
+      { thicknessMm: 2, pricePerMeter: 400, legLabel: "  до 2  " },
+      { thicknessMm: 4, pricePerMeter: 800, legLabel: "" },
+      { thicknessMm: 6, pricePerMeter: 1200, legLabel: "x".repeat(80) },
+    ];
+    s.tariffs.weldPriceTiers = [{ thicknessMm: 3, pricePerMeter: 500, legLabel: "3–4" }];
+    saveSettings(db, s);
+    const s2 = getSettings(db);
+    expect(s2.materials[0].weldPriceTiers).toEqual([
+      { thicknessMm: 2, pricePerMeter: 400, legLabel: "до 2" },
+      { thicknessMm: 4, pricePerMeter: 800 },
+      { thicknessMm: 6, pricePerMeter: 1200, legLabel: "x".repeat(60) },
+    ]);
+    expect(s2.tariffs.weldPriceTiers).toEqual([{ thicknessMm: 3, pricePerMeter: 500, legLabel: "3–4" }]);
+    expect(weldPrice(s2.tariffs, 2, s2.materials[0])).toBe(400);
+  });
+
   it("битые строки таблиц выбрасываются, сортируются и не дублируются (schema 3)", () => {
     const s = getSettings(db);
     s.materials[0].priceTiers = [

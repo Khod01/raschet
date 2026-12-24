@@ -78,6 +78,10 @@ function TierTable({
   firstKey,
   secondKey,
   onRowChange,
+  textKey,
+  textHeader,
+  textPlaceholder,
+  onTextChange,
   onAdd,
   onRemove,
   step = "0.5",
@@ -94,6 +98,11 @@ function TierTable({
   firstKey: string;
   secondKey: string;
   onRowChange: (i: number, patch: Record<string, number>) => void;
+  /** необязательная справочная текстовая колонка (например катет шва) */
+  textKey?: string;
+  textHeader?: string;
+  textPlaceholder?: string;
+  onTextChange?: (i: number, key: string, value: string) => void;
   onAdd?: () => void;
   onRemove?: (i: number) => void;
   step?: string;
@@ -124,6 +133,7 @@ function TierTable({
         <thead>
           <tr>
             <th>{firstHeader}</th>
+            {textKey && <th>{textHeader}</th>}
             <th>{secondHeader}</th>
             {effective && <th className="eff-col">{effectiveHeader ?? "С наценкой"}</th>}
             {(onAdd || onRemove) && <th></th>}
@@ -144,6 +154,18 @@ function TierTable({
                     onChange={(e) => onRowChange(i, { [firstKey]: num(e.target.value) })}
                   />
                 </td>
+                {textKey && (
+                  <td>
+                    <input
+                      type="text"
+                      className="leg-input"
+                      maxLength={60}
+                      placeholder={textPlaceholder}
+                      value={(r[textKey] as string) ?? ""}
+                      onChange={(e) => onTextChange?.(i, textKey, e.target.value)}
+                    />
+                  </td>
+                )}
                 <td>
                   <input
                     type="number"
@@ -514,6 +536,7 @@ export default function Settings() {
     weldMat?.weldPriceTiers?.length ? weldMat.weldPriceTiers : s.tariffs.weldPriceTiers;
   const weldRows = weldTiers.map((t) => ({
     thicknessMm: t.thicknessMm,
+    legLabel: t.legLabel ?? "",
     pricePerCm: round2(t.pricePerMeter / 100),
   }));
   const updWeldTiers = (next: WeldPriceTier[]) => {
@@ -688,7 +711,7 @@ export default function Settings() {
 
           <Group
             title="Сварка"
-            hint="Влияет на строку «Сварка»: длина швов × цена. Цены свои для каждого материала и заданы за сантиметр шва, как в прайсах; по толщине металла берётся ближайшая строка (при равенстве — большая). Катет шва указывать не нужно — цена уже определяется толщиной металла и материалом"
+            hint="Влияет на строку «Сварка»: длина швов × цена. Цены свои для каждого материала и заданы за сантиметр шва, как в прайсах; по толщине металла берётся ближайшая строка (при равенстве — большая). Катет шва — справочная колонка для сверки с прайсом, на цену не влияет: она уже определяется толщиной металла и материалом"
             summary={`по материалам · наценка ${fmt(s.tariffs.weldMarkupPct)}%`}
             open={!!openGroups.weld}
             onToggle={() => toggleGroup("weld")}
@@ -723,6 +746,9 @@ export default function Settings() {
                 <TierTable
                   rows={weldRows as unknown as Record<string, unknown>[]}
                   firstHeader="Толщина, мм"
+                  textKey="legLabel"
+                  textHeader="Катет (справочно)"
+                  textPlaceholder="напр. 2–3"
                   secondHeader="Сварка, ₽/см"
                   firstKey="thicknessMm"
                   secondKey="pricePerCm"
@@ -739,6 +765,7 @@ export default function Settings() {
                       cur.map((t, idx) =>
                         idx === i
                           ? {
+                              ...t,
                               thicknessMm: patch.thicknessMm ?? t.thicknessMm,
                               pricePerMeter:
                                 patch.pricePerCm !== undefined
@@ -749,7 +776,27 @@ export default function Settings() {
                       ),
                     );
                   }}
-                  onAdd={() => updWeldTiers(addTierRow(weldTiers, "thicknessMm", STD_THICKNESSES))}
+                  onTextChange={(i, _key, value) => {
+                    const cur = weldMat?.weldPriceTiers?.length
+                      ? weldMat.weldPriceTiers
+                      : s.tariffs.weldPriceTiers;
+                    updWeldTiers(
+                      cur.map((t, idx) => {
+                        if (idx !== i) return t;
+                        const next = { ...t };
+                        if (value.trim()) next.legLabel = value;
+                        else delete next.legLabel;
+                        return next;
+                      }),
+                    );
+                  }}
+                  onAdd={() => {
+                    const next = addTierRow(weldTiers, "thicknessMm", STD_THICKNESSES);
+                    if (next.length > weldTiers.length) {
+                      next[next.length - 1] = { ...next[next.length - 1], legLabel: "" };
+                    }
+                    updWeldTiers(next);
+                  }}
                   onRemove={(i) => updWeldTiers(removeTierRow(weldTiers, i))}
                 />
               </>
@@ -757,8 +804,8 @@ export default function Settings() {
             <small>
               Цена вводится за сантиметр шва (₽/см); в расчёте длина швов переводится в метры и
               умножается на цену за метр. Например, шов 300 мм при цене 2 ₽/см = 6 ₽ (0,3 м × 200 ₽/м).
-              Катет шва на цену не влияет — он не нужен для расчёта. Наценка сварки применяется ко
-              всем швам детали.
+              Катет шва хранится только как подпись строки для сверки с прайсом и на расчёт не
+              влияет. Наценка сварки применяется ко всем швам детали.
             </small>
           </Group>
 

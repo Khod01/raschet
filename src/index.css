@@ -1615,6 +1615,7 @@ html[data-theme="dark"] .material-price-row { color: var(--text-2); }
 .button.small { height: 34px; padding: 0 12px; font-size: 12px; }
 .coeff-table td { vertical-align: middle; }
 .coeff-table .eff-col, .coeff-table th.eff-col { padding-right: 14px; text-align: right; white-space: nowrap; color: #3f4f45; font-weight: 600; }
+.coeff-table input.leg-input { width: 112px; }
 
 /* новый расчёт: шаги */
 .calc-stack { display: flex; flex-direction: column; gap: 18px; }

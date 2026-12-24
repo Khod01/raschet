@@ -63,6 +63,8 @@ export interface WeldPriceTier {
   thicknessMm: number;
   /** цена сварки ₽/м */
   pricePerMeter: number;
+  /** катет шва — справочная подпись строки (например «2–3»), на цену не влияет */
+  legLabel?: string;
 }
 
 export interface Tariffs {
