@@ -3,11 +3,14 @@ import { round2, type Material, type MetalInfo, type OperationKey, type SmetaInp
 /** Стандартные толщины листа, мм — шаг для новых строк таблиц цен */
 export const STD_THICKNESSES = [1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20];
 
-/** Стандартные катеты шва, мм — шаг для новых строк таблицы сварки */
+/** Стандартные катеты шва старых версий, мм — нужны только для миграции таблицы сварки */
 export const STD_LEGS = [3, 4, 5, 6, 8, 10];
 
+/** Стандартные толщины для таблиц гибки, мм (8 значений, как в типовых прайсах) */
+export const STD_BEND_THICKNESSES = [1, 1.5, 2, 3, 4, 5, 6, 8];
+
 /**
- * Значение из таблицы «толщина/катет → цена»: точное совпадение,
+ * Значение из таблицы «толщина → цена»: точное совпадение,
  * иначе ближайшее значение (при равенстве — большее, т.е. более толстый металл).
  */
 export function lookupByKey<T>(rows: T[] | undefined, key: keyof T, value: number): T | null {
@@ -94,19 +97,91 @@ export function materialPrice(material: Material, thicknessMm: number): number {
   return lookupByKey(material.priceTiers, "thicknessMm", thicknessMm)?.pricePerTon ?? material.pricePerTon;
 }
 
-/** Цена резки ₽/м по толщине листа */
-export function cutPrice(tariffs: Tariffs, thicknessMm: number): number {
+/** Наценка в процентах к цене (0, если процент не задан/битый) */
+export function withMarkup(price: number, markupPct: number | undefined): number {
+  const p = Number.isFinite(Number(markupPct)) ? Number(markupPct) : 0;
+  const base = Number.isFinite(price) ? price : 0;
+  return base * (1 + p / 100);
+}
+
+/** Цена резки ₽/м по толщине листа (без наценки) */
+export function cutBasePrice(tariffs: Tariffs, thicknessMm: number): number {
   return lookupByKey(tariffs.cutPriceTiers, "thicknessMm", thicknessMm)?.pricePerMeter ?? tariffs.cutPerMeter;
 }
 
-/** Цена гибки ₽/гиб по толщине листа */
-export function bendPrice(tariffs: Tariffs, thicknessMm: number): number {
-  return lookupByKey(tariffs.bendPriceTiers, "thicknessMm", thicknessMm)?.priceEach ?? tariffs.bendEach;
+/** Цена резки ₽/м по толщине листа с наценкой операции «Лазерная резка» */
+export function cutPrice(tariffs: Tariffs, thicknessMm: number): number {
+  return withMarkup(cutBasePrice(tariffs, thicknessMm), tariffs.cutMarkupPct);
 }
 
-/** Цена сварки ₽/м по катету шва */
-export function weldPrice(tariffs: Tariffs, legMm: number): number {
-  return lookupByKey(tariffs.weldPriceTiers, "legMm", legMm)?.pricePerMeter ?? tariffs.weldPerMeter;
+/** Цена врезки (прокола) ₽/шт для материала без наценки: своя у материала, иначе общая из тарифов */
+export function pierceBasePrice(tariffs: Tariffs, material?: Material | null): number {
+  const own = material?.pierceEach;
+  if (own != null && Number.isFinite(Number(own))) return Number(own);
+  return Number.isFinite(tariffs.pierceEach) ? tariffs.pierceEach : 0;
+}
+
+/** Цена врезки (прокола) ₽/шт с наценкой операции «Лазерная резка» */
+export function piercePrice(tariffs: Tariffs, material?: Material | null): number {
+  return withMarkup(pierceBasePrice(tariffs, material), tariffs.cutMarkupPct);
+}
+
+/**
+ * Цена гибки ₽/гиб (без наценки): сначала выбирается диапазон по полупериметру детали
+ * (до 499 мм, 500–1500 мм, свыше 1500 до 3000 мм; больше 3000 — по последнему),
+ * затем внутри диапазона — цена для толщины металла по таблице диапазона.
+ */
+export function bendBasePrice(tariffs: Tariffs, thicknessMm: number, halfPerimMm: number): number {
+  const ranges = Array.isArray(tariffs.bendPriceRanges)
+    ? tariffs.bendPriceRanges.filter(
+        (r) =>
+          Number.isFinite(Number(r.maxHalfPerimMm)) &&
+          Array.isArray(r.tiers) &&
+          r.tiers.length > 0,
+      )
+    : [];
+  if (!ranges.length) return tariffs.bendEach ?? 40;
+  const sorted = [...ranges].sort((a, b) => a.maxHalfPerimMm - b.maxHalfPerimMm);
+  const h = Number.isFinite(halfPerimMm) ? halfPerimMm : 0;
+  const range = sorted.find((r) => h <= r.maxHalfPerimMm) ?? sorted[sorted.length - 1];
+  const hit = lookupByKey(range.tiers, "thicknessMm", thicknessMm);
+  return hit ? Number(hit.priceEach) : (tariffs.bendEach ?? 40);
+}
+
+/** Цена гибки ₽/гиб по толщине и полупериметру детали с наценкой операции «Гибка» */
+export function bendPrice(tariffs: Tariffs, thicknessMm: number, halfPerimMm: number): number {
+  return withMarkup(bendBasePrice(tariffs, thicknessMm, halfPerimMm), tariffs.bendMarkupPct);
+}
+
+/**
+ * Цена сварки ₽/м по толщине металла (без наценки): своя таблица материала,
+ * иначе общая таблица из тарифов, иначе базовая цена за метр.
+ */
+export function weldBasePrice(
+  tariffs: Tariffs,
+  thicknessMm: number,
+  material?: Material | null,
+): number {
+  const own = material?.weldPriceTiers;
+  if (Array.isArray(own) && own.length) {
+    const hit = lookupByKey(own, "thicknessMm", thicknessMm);
+    if (hit) return Number(hit.pricePerMeter);
+  }
+  return lookupByKey(tariffs.weldPriceTiers, "thicknessMm", thicknessMm)?.pricePerMeter ?? tariffs.weldPerMeter;
+}
+
+/** Цена сварки ₽/м по толщине металла с наценкой операции «Сварка» */
+export function weldPrice(
+  tariffs: Tariffs,
+  thicknessMm: number,
+  material?: Material | null,
+): number {
+  return withMarkup(weldBasePrice(tariffs, thicknessMm, material), tariffs.weldMarkupPct);
+}
+
+/** Цена цинкования ₽/т с наценкой операции «Цинкование» */
+export function zincPrice(tariffs: Tariffs): number {
+  return withMarkup(tariffs.zincPerTon, tariffs.zincMarkupPct);
 }
 
 /** Следующее значение для новой строки таблицы: ближайший стандартный шаг больше максимального */
@@ -193,7 +268,7 @@ export function computeSmeta(input: SmetaInput, tariffs: Tariffs, markupPct: num
   }
 
   if (ops.has("cut")) {
-    const pierceCost = input.piercings * tariffs.pierceEach;
+    const pierceCost = input.piercings * piercePrice(tariffs, input.material);
     rows.push({
       key: "cut",
       label: labels.cut,
@@ -206,21 +281,20 @@ export function computeSmeta(input: SmetaInput, tariffs: Tariffs, markupPct: num
     rows.push({
       key: "bend",
       label: labels.bend,
-      amount: round2(input.bends * bendPrice(tariffs, input.thicknessMm)),
+      amount: round2(input.bends * bendPrice(tariffs, input.thicknessMm, input.halfPerimMm)),
     });
   }
   if (ops.has("weld")) {
-    const weldSum = input.welds.reduce(
-      (sum, w) => sum + w.lengthM * weldPrice(tariffs, w.legMm),
-      0,
-    );
+    // цена сварки — по толщине металла из таблицы выбранного материала
+    const perMeter = weldPrice(tariffs, input.thicknessMm, input.material);
+    const weldSum = input.welds.reduce((sum, w) => sum + w.lengthM * perMeter, 0);
     rows.push({ key: "weld", label: labels.weld, amount: round2(weldSum) });
   }
   if (ops.has("zinc")) {
     rows.push({
       key: "zinc",
       label: labels.zinc,
-      amount: round2(weightTon * tariffs.zincPerTon),
+      amount: round2(weightTon * zincPrice(tariffs)),
     });
   }
 
@@ -238,16 +312,30 @@ export function validateInput(input: SmetaInput): string[] {
     errors.push("Для резки загрузите DXF с контуром детали");
   }
 
-  // металл и цинкование требуют материал и вес
-  if (ops.has("zinc") || (!input.customerMetal && ops.has("cut"))) {
+  // металл, цинкование и сварка требуют выбранный материал (у сварки своя таблица цен на материал)
+  if (ops.has("zinc") || ops.has("weld") || (!input.customerMetal && ops.has("cut"))) {
     if (!input.material) errors.push("Выберите материал");
+  }
+
+  // металл и цинкование требуют вес детали
+  if (ops.has("zinc") || (!input.customerMetal && ops.has("cut"))) {
     const w = partWeightKg(input);
     if (!(w > 0)) errors.push("Укажите вес детали вручную");
   }
 
-  // толщина нужна резке и гибке (цена зависит от толщины металла)
-  if ((ops.has("cut") || ops.has("bend")) && !(input.thicknessMm > 0)) {
+  // толщина нужна резке, гибке и сварке — цена каждой операции зависит от толщины металла
+  if ((ops.has("cut") || ops.has("bend") || ops.has("weld")) && !(input.thicknessMm > 0)) {
     errors.push("Укажите толщину листа больше 0");
+  }
+
+  // гибка считается по полупериметру детали
+  if (ops.has("bend") && !(input.halfPerimMm > 0)) {
+    errors.push("Укажите полупериметр детали больше 0");
+  }
+
+  // сварка без швов даёт нулевую строку — просим указать длину
+  if (ops.has("weld") && !input.welds.some((w) => w.lengthM > 0)) {
+    errors.push("Укажите длину сварных швов в мм");
   }
 
   return errors;

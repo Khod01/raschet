@@ -30,6 +30,12 @@ export default function Smeta({
       holes: draft.geometry?.holes ?? [],
       areaM2: draft.geometry?.areaM2 ?? 0,
       holesAreaM2: draft.geometry?.holesAreaM2 ?? 0,
+      // у черновиков до v1.0.4 полупериметра нет — берём габарит из DXF (ширина + высота)
+      halfPerimMm:
+        draft.halfPerimMm ??
+        (draft.geometry
+          ? round2(draft.geometry.boundsMm.w + draft.geometry.boundsMm.h)
+          : 0),
       thicknessMm: draft.thicknessMm,
       bends: draft.ai?.bends ?? 0,
       welds: draft.ai?.welds ?? [],
@@ -118,6 +124,9 @@ export default function Smeta({
         </div>
         <p>
           {draft.dxfName} · {draft.material?.name} · {draft.thicknessMm} мм · {draft.qty} шт.
+          {input.halfPerimMm > 0 && draft.operations.includes("bend")
+            ? ` · полупериметр ${draft.halfPerimMm ?? input.halfPerimMm} мм`
+            : ""}
         </p>
       </div>
 

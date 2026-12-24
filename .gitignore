@@ -4,3 +4,7 @@ dist/
 release/
 release-build/
 data/
+# рабочие прайсы и таблицы цен — не для репозитория
+*.xlsx
+*.xls
+*.csv

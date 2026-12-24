@@ -10,6 +10,10 @@ export interface Material {
   /** цена за тонну для конкретных толщин; если не заданы — pricePerTon */
   priceTiers?: PriceTier[];
   noZinc: boolean;
+  /** цена одного прокола (врезки) лазера для этого материала, ₽/шт; если не задана — tariffs.pierceEach */
+  pierceEach?: number;
+  /** цена сварки ₽/м по толщине металла для этого материала; если не задана — общая таблица из тарифов */
+  weldPriceTiers?: WeldPriceTier[];
 }
 
 export interface GapCoeff {
@@ -31,6 +35,7 @@ export interface CutPriceTier {
   pricePerMeter: number;
 }
 
+/** Цена гибки ₽/гиб для конкретной толщины металла */
 export interface BendPriceTier {
   /** толщина листа, мм */
   thicknessMm: number;
@@ -38,22 +43,46 @@ export interface BendPriceTier {
   priceEach: number;
 }
 
+/** Диапазон полупериметра детали (ширина + высота): своя таблица цен по толщинам */
+export interface BendRangePrice {
+  /** верхняя граница полупериметра включительно, мм */
+  maxHalfPerimMm: number;
+  /** цены гибки ₽/гиб по толщине металла */
+  tiers: BendPriceTier[];
+}
+
+/** Фиксированные диапазоны полупериметра для гибки: до 499, 500–1500, свыше 1500 до 3000 мм */
+export const BEND_RANGES: { maxHalfPerimMm: number; label: string }[] = [
+  { maxHalfPerimMm: 499, label: "до 499 мм" },
+  { maxHalfPerimMm: 1500, label: "500–1500 мм" },
+  { maxHalfPerimMm: 3000, label: "свыше 1500 до 3000 мм" },
+];
+
 export interface WeldPriceTier {
-  /** катет шва, мм */
-  legMm: number;
+  /** толщина металла, мм */
+  thicknessMm: number;
   /** цена сварки ₽/м */
   pricePerMeter: number;
 }
 
 export interface Tariffs {
   wasteRate: number;
-  /** базовая цена гибки ₽/гиб (если таблица bendPriceTiers пуста) */
-  bendEach: number;
-  /** цена гибки ₽/гиб по толщине металла */
-  bendPriceTiers: BendPriceTier[];
+  /** базовая цена гибки ₽/гиб (только fallback для очень старых черновиков без bendPriceRanges) */
+  bendEach?: number;
+  /** цена гибки ₽/гиб по диапазонам полупериметра детали */
+  bendPriceRanges: BendRangePrice[];
   zincPerTon: number;
+  /** итоговая наценка сметы, % */
   markupPct: number;
-  /** ₽ за один прокол (врезку) лазера */
+  /** наценка операции «Лазерная резка», % — применяется к резу и врезке */
+  cutMarkupPct: number;
+  /** наценка операции «Гибка», % */
+  bendMarkupPct: number;
+  /** наценка операции «Сварка», % */
+  weldMarkupPct: number;
+  /** наценка операции «Цинкование», % */
+  zincMarkupPct: number;
+  /** ₽ за один прокол (врезку) лазера — запасная цена, если у материала не задана своя */
   pierceEach: number;
   /** зазор между деталями на листе по толщине металла */
   gapByThickness: GapCoeff[];
@@ -61,7 +90,7 @@ export interface Tariffs {
   cutPriceTiers: CutPriceTier[];
   /** базовая цена резки ₽/м (fallback) */
   cutPerMeter: number;
-  /** цена сварки ₽/м по катету шва (если таблица пуста — weldPerMeter) */
+  /** цена сварки ₽/м по толщине металла (если таблица пуста — weldPerMeter) */
   weldPriceTiers: WeldPriceTier[];
   /** базовая цена сварки ₽/м (fallback) */
   weldPerMeter: number;
@@ -69,7 +98,8 @@ export interface Tariffs {
 
 export interface Weld {
   lengthM: number;
-  legMm: number;
+  /** катет шва из старых черновиков/PDF; на цену не влияет — она берётся по толщине металла */
+  legMm?: number;
 }
 
 export interface SmetaInput {
@@ -77,6 +107,8 @@ export interface SmetaInput {
   holes: { d: number; n: number }[];
   areaM2: number;
   holesAreaM2: number;
+  /** полупериметр детали (ширина + высота по DXF или вручную), мм — по нему цена гибки */
+  halfPerimMm: number;
   thicknessMm: number;
   bends: number;
   welds: Weld[];

@@ -1,15 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Material, Tariffs } from "./types";
+import { BEND_RANGES, type BendRangePrice, type Material, type Tariffs } from "./types";
 import { defaultTariffs, defaultMaterials, defaultSheet, DEFAULT_MODEL } from "./defaults";
 import { encryptSecret, decryptSecret } from "./crypto";
-import { STD_LEGS, STD_THICKNESSES } from "./calc";
+import { STD_BEND_THICKNESSES, STD_LEGS, STD_THICKNESSES } from "./calc";
 
 // реэкспорт для обратной совместимости (тесты)
 export { DEFAULT_MODEL };
 
 /** Маска ключа, которую видит интерфейс вместо реального ключа */
 export const KEY_MASK = "••••••••";
+
+/** Версия формата настроек: 3 — наценки операций, гибка по толщине и полупериметру, сварка по толщине и материалу, врезка в материале */
+export const SCHEMA_VERSION = 3;
 
 type Row = Record<string, unknown>;
 
@@ -42,7 +45,7 @@ function isOldRanges(rows: unknown[], oldKey: "maxMm" | "legMm"): boolean {
 function expandOldRanges(
   rows: Row[],
   oldKey: "maxMm" | "legMm",
-  newKey: "thicknessMm" | "legMm",
+  newKey: string,
   valueKey: string,
   standard: number[],
 ): Row[] {
@@ -66,7 +69,7 @@ function expandOldRanges(
 /** Таблицы нового формата: оставляем строки с числовым ключом > 0, сортируем по возрастанию, дубли убираем */
 function normalizeExactRows(rows: unknown[] | undefined, key: string, valueKey: string): Row[] {
   const out: Row[] = [];
-  for (const r of rows ?? []) {
+  for (const r of Array.isArray(rows) ? rows : []) {
     if (!r || typeof r !== "object") continue;
     const rec = r as Row;
     const k = toNum(rec[key]);
@@ -98,64 +101,121 @@ function flatPrice(v: unknown): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-/** Таблица «толщина/катет → значение»: старые диапазоны конвертируются, новый формат нормализуется, пустая → дефолт.
- *  isNewFormat — настройки сохранены этой версией (schema 2): у сварки строки с legMm: null — просто битые, а не «свыше». */
+const roundM = (x: number) => Math.round(x * 100) / 100;
+
+/** Таблица «толщина → значение»: старые диапазоны конвертируются, новый формат нормализуется, пустая → дефолт */
 function migrateTable(
   stored: unknown,
   oldKey: "maxMm" | "legMm",
-  newKey: "thicknessMm" | "legMm",
+  newKey: string,
   valueKey: string,
   standard: number[],
   fallback: Row[],
-  isNewFormat = false,
 ): Row[] {
   if (!Array.isArray(stored) || !stored.length) return normalizeExactRows(fallback, newKey, valueKey);
-  const legacy =
-    oldKey === "maxMm" ? isOldRanges(stored, oldKey) : !isNewFormat && isOldRanges(stored, oldKey);
-  const rows = legacy
+  const rows = isOldRanges(stored, oldKey)
     ? expandOldRanges(stored as Row[], oldKey, newKey, valueKey, standard)
     : normalizeExactRows(stored, newKey, valueKey);
   return rows.length ? rows : normalizeExactRows(fallback, newKey, valueKey);
 }
 
-/** Есть ли в настройках старый формат тарифов (диапазоны «до/свыше» или коэффициенты) */
+/**
+ * Гибка: всегда три фиксированных диапазона полупериметра (499 / 1500 / 3000 мм),
+ * внутри каждого — своя таблица цен по толщине металла.
+ */
+function normalizeBendRanges(raw: unknown, defaults: BendRangePrice[]): BendRangePrice[] {
+  const src = Array.isArray(raw) ? raw : [];
+  const defByLimit = new Map(defaults.map((r) => [r.maxHalfPerimMm, r.tiers]));
+  return BEND_RANGES.map(({ maxHalfPerimMm }) => {
+    const hit = src.find(
+      (r) =>
+        r &&
+        typeof r === "object" &&
+        Math.abs(toNum((r as Row).maxHalfPerimMm) - maxHalfPerimMm) < 1e-9,
+    ) as { tiers?: unknown } | undefined;
+    const defTiers = defByLimit.get(maxHalfPerimMm) ?? [];
+    const tiers = normalizeExactRows(
+      Array.isArray(hit?.tiers) ? (hit!.tiers as unknown[]) : [],
+      "thicknessMm",
+      "priceEach",
+    );
+    return {
+      maxHalfPerimMm,
+      tiers: (tiers.length ? tiers : normalizeExactRows(defTiers as unknown as Row[], "thicknessMm", "priceEach")) as unknown as BendRangePrice["tiers"],
+    };
+  });
+}
+
+/** Есть ли в настройках старый формат тарифов (schema < 3, диапазоны «до/свыше», коэффициенты, гибка по толщине) */
 function hasLegacyTariffs(s: Partial<Settings> | undefined): boolean {
-  const t = s?.tariffs as
-    | (Partial<Tariffs> & { cutThicknessK?: unknown[]; weldLegK?: unknown[] })
-    | undefined;
-  if (!t) return false;
+  if (!s?.tariffs) return false;
+  const t = s.tariffs as Partial<Tariffs> & {
+    cutThicknessK?: unknown[];
+    weldLegK?: unknown[];
+    bendPriceTiers?: unknown;
+    bendEach?: unknown;
+  };
   if (t.cutThicknessK?.length || t.weldLegK?.length) return true;
+  if ("bendPriceTiers" in t || "bendEach" in t) return true;
+  if (!Array.isArray(t.bendPriceRanges) || !t.bendPriceRanges.length) return true;
   const rows = (v: unknown): Row[] => (Array.isArray(v) ? (v as Row[]) : []);
   const hasMaxMm = (v: unknown) =>
     rows(v).some((r) => r && typeof r === "object" && "maxMm" in r);
-  if (hasMaxMm(t.gapByThickness) || hasMaxMm(t.cutPriceTiers) || hasMaxMm(t.bendPriceTiers)) return true;
-  for (const m of s?.materials ?? []) {
+  if (hasMaxMm(t.gapByThickness) || hasMaxMm(t.cutPriceTiers)) return true;
+  if (rows(t.weldPriceTiers).some((r) => r && typeof r === "object" && ("legMm" in r || "maxMm" in r))) {
+    return true;
+  }
+  for (const m of s.materials ?? []) {
     if (hasMaxMm(m.priceTiers)) return true;
   }
-  const weld = rows(t.weldPriceTiers);
-  return weld.length > 0 && isOldRanges(weld, "legMm");
+  return false;
 }
 
-/** Цены материала по толщине: старые диапазоны «до/свыше» → конкретные толщины */
-function migrateMaterials(materials: Material[]): Material[] {
-  return materials.map((m) => {
-    if (!m.priceTiers?.length) return m;
-    const raw = m.priceTiers as unknown as Row[];
-    const rows = isOldRanges(raw, "maxMm")
-      ? expandOldRanges(raw, "maxMm", "thicknessMm", "pricePerTon", STD_THICKNESSES)
-      : normalizeExactRows(raw, "thicknessMm", "pricePerTon");
-    if (!rows.length) {
-      const { priceTiers: _drop, ...rest } = m;
-      return rest;
-    }
-    // одна и та же цена для всех толщин — таблица не нужна, это просто цена материала
-    const prices = rows.map((r) => Number(r.pricePerTon));
-    if (prices.every((p) => p === prices[0])) {
-      const { priceTiers: _drop, ...rest } = m;
-      return { ...rest, pricePerTon: prices[0] };
-    }
-    return { ...m, priceTiers: rows as unknown as Material["priceTiers"] };
-  });
+/**
+ * Материалы: цены по толщине (старые диапазоны → конкретные толщины),
+ * цена врезки (своя или из общих тарифов) и таблица цен сварки по толщине
+ * (своя, а для старых настроек — копия общей таблицы сварки).
+ */
+function migrateMaterials(materials: Material[], tariffs: Tariffs, prevSchema: number): Material[] {
+  const fallbackPierce = flatPrice(tariffs.pierceEach) ?? 10;
+  const globalWeld = normalizeExactRows(
+    tariffs.weldPriceTiers as unknown as Row[],
+    "thicknessMm",
+    "pricePerMeter",
+  );
+  const isNewFormat = prevSchema >= SCHEMA_VERSION;
+  return (Array.isArray(materials) ? materials : [])
+    .filter((m) => m && typeof m === "object")
+    .map((m) => {
+      const raw = m as Material & { weldPriceTiers?: unknown; pierceEach?: unknown };
+      const ownPierce = flatPrice(raw.pierceEach);
+      const pierceEach = ownPierce !== null ? ownPierce : fallbackPierce;
+      const ownWeld = isNewFormat
+        ? normalizeExactRows(
+            Array.isArray(raw.weldPriceTiers) ? raw.weldPriceTiers : [],
+            "thicknessMm",
+            "pricePerMeter",
+          )
+        : [];
+      const weldRows = (ownWeld.length ? ownWeld : globalWeld) as unknown as Material["weldPriceTiers"];
+      const base: Material = { ...m, pierceEach, weldPriceTiers: weldRows ? [...weldRows] : [] };
+      if (!m.priceTiers?.length) return base;
+      const tiersRaw = m.priceTiers as unknown as Row[];
+      const rows = isOldRanges(tiersRaw, "maxMm")
+        ? expandOldRanges(tiersRaw, "maxMm", "thicknessMm", "pricePerTon", STD_THICKNESSES)
+        : normalizeExactRows(tiersRaw, "thicknessMm", "pricePerTon");
+      if (!rows.length) {
+        const { priceTiers: _drop, ...rest } = base;
+        return rest;
+      }
+      // одна и та же цена для всех толщин — таблица не нужна, это просто цена материала
+      const prices = rows.map((r) => Number(r.pricePerTon));
+      if (prices.every((p) => p === prices[0])) {
+        const { priceTiers: _drop, ...rest } = base;
+        return { ...rest, pricePerTon: prices[0] };
+      }
+      return { ...base, priceTiers: rows as unknown as Material["priceTiers"] };
+    });
 }
 
 /** Хранилище — JSON-файл в userData (без нативных модулей, проще сборка .exe) */
@@ -164,7 +224,7 @@ export type Db = string;
 export interface Settings {
   apiKey: string;
   model: string;
-  /** Версия формата тарифов: 2 — таблицы по конкретным толщинам/катетам (без диапазонов «до/свыше») */
+  /** Версия формата тарифов: 3 — наценки операций, гибка по толщине и полупериметру, сварка по толщине и материалу, врезка в материале */
   schema?: number;
   tariffs: Tariffs;
   materials: Material[];
@@ -206,7 +266,7 @@ export function createSchema(db: Db): void {
 
 export function getSettings(db: Db, opts?: { maskKey?: boolean }): Settings {
   const d = defaultTariffs();
-  const s =
+  const s: Partial<Settings> =
     load(db).settings ?? {
       apiKey: "",
       model: DEFAULT_MODEL,
@@ -214,116 +274,199 @@ export function getSettings(db: Db, opts?: { maskKey?: boolean }): Settings {
       materials: defaultMaterials(),
       sheet: defaultSheet(),
     };
+  const prevSchema = typeof s.schema === "number" ? s.schema : 0;
+  const tariffs = migrateTariffs(s.tariffs, d, prevSchema);
   const full: Settings = {
-    ...s,
-    // чтение всегда возвращает таблицы нового формата (schema 2)
-    schema: 2,
+    ...(s as Settings),
+    // чтение всегда возвращает таблицы нового формата (schema 3)
+    schema: SCHEMA_VERSION,
     // модель зафиксирована: выбор пользователю недоступен
     model: DEFAULT_MODEL,
     sheet: s.sheet ?? defaultSheet(),
-    tariffs: migrateTariffs(s.tariffs, d, s.schema === 2),
-    materials: migrateMaterials(s.materials ?? defaultMaterials()),
+    tariffs,
+    materials: migrateMaterials(s.materials ?? defaultMaterials(), tariffs, prevSchema),
   };
   full.apiKey = decryptSecret(full.apiKey);
   if (opts?.maskKey && full.apiKey) full.apiKey = KEY_MASK;
   return full;
 }
 
-/** Старые коэффициенты (резка ×k, сварка ×k) и диапазоны «до/свыше» → прямые цены для конкретных толщин/катетов */
-function migrateTariffs(stored: Partial<Tariffs> | undefined, d: Tariffs, isNewFormat = false): Tariffs {
+/**
+ * Миграция тарифов до schema 3:
+ * - старые коэффициенты (резка ×k, сварка ×k) и диапазоны «до/свыше» → прямые цены по толщинам;
+ * - гибка: старая таблица по толщине (bendPriceTiers) или плоская цена (bendEach) → три диапазона
+ *   полупериметра, внутри каждого — таблица по толщине: базовая цена ×1, ×2, ×3 для 500–1500 и >1500 мм;
+ *   плоская цена раскладывается на стандартные толщины гибки (1…8 мм);
+ * - сварка: старая таблица по катету (legMm) → та же таблица по толщине металла (числа и цены сохраняются);
+ * - наценки операций (cut/bend/weld/zinc) по умолчанию 0 %, битые/отрицательные → 0.
+ */
+function migrateTariffs(stored: Partial<Tariffs> | undefined, d: Tariffs, prevSchema = 0): Tariffs {
+  const isNewFormat = prevSchema >= SCHEMA_VERSION;
   const old = (stored ?? {}) as Partial<Tariffs> & {
     cutThicknessK?: { maxMm: number; k: number }[];
     weldLegK?: { legMm: number; k: number }[];
+    bendPriceTiers?: unknown;
+    bendEach?: unknown;
   };
+
+  // --- резка и зазор: старые диапазоны/коэффициенты → конкретные толщины
   let cutRaw: unknown = old.cutPriceTiers;
-  let weldRaw: unknown = old.weldPriceTiers;
   if ((!Array.isArray(cutRaw) || !cutRaw.length) && old.cutThicknessK?.length) {
     cutRaw = old.cutThicknessK.map((r) => ({
       maxMm: r.maxMm,
       pricePerMeter: roundM(r.k * (stored?.cutPerMeter ?? d.cutPerMeter)),
     }));
   }
+  const cutFlat = flatPrice(stored?.cutPerMeter);
+  const cutFallback =
+    cutFlat !== null
+      ? seedTable(STD_THICKNESSES, "thicknessMm", "pricePerMeter", cutFlat)
+      : (d.cutPriceTiers as unknown as Row[]);
+  const cutPriceTiers = migrateTable(
+    cutRaw,
+    "maxMm",
+    "thicknessMm",
+    "pricePerMeter",
+    STD_THICKNESSES,
+    cutFallback,
+  );
+  const gapByThickness = migrateTable(
+    stored?.gapByThickness,
+    "maxMm",
+    "thicknessMm",
+    "gapMm",
+    STD_THICKNESSES,
+    d.gapByThickness as unknown as Row[],
+  );
+
+  // --- сварка: цена по толщине металла (для каждого материала своя, общая таблица — запасная)
+  let weldRaw: unknown = old.weldPriceTiers;
   if ((!Array.isArray(weldRaw) || !weldRaw.length) && old.weldLegK?.length) {
     weldRaw = old.weldLegK.map((r) => ({
       legMm: r.legMm,
       pricePerMeter: roundM(r.k * (stored?.weldPerMeter ?? d.weldPerMeter)),
     }));
   }
-  // старый формат хранил плоские цены (₽/м, ₽/гиб) — если таблицы нет, засеваем её этими ценами, а не дефолтом;
-  // битая (отрицательная/null) плоская цена → дефолтная таблица
-  const cutFlat = flatPrice(stored?.cutPerMeter);
   const weldFlat = flatPrice(stored?.weldPerMeter);
-  const bendFlat = flatPrice(stored?.bendEach);
-  const cutFallback =
-    cutFlat !== null
-      ? seedTable(STD_THICKNESSES, "thicknessMm", "pricePerMeter", cutFlat)
-      : (d.cutPriceTiers as unknown as Row[]);
   const weldFallback =
     weldFlat !== null
-      ? seedTable(STD_LEGS, "legMm", "pricePerMeter", weldFlat)
+      ? seedTable(STD_THICKNESSES, "thicknessMm", "pricePerMeter", weldFlat)
       : (d.weldPriceTiers as unknown as Row[]);
-  // для гибки: если пользователь менял плоскую цену — сохраняем её для всех толщин; иначе новая дефолтная таблица по толщинам
-  const bendFallback =
-    bendFlat !== null && bendFlat !== d.bendEach
-      ? seedTable(STD_THICKNESSES, "thicknessMm", "priceEach", bendFlat)
-      : (d.bendPriceTiers as unknown as Row[]);
+  let weldPriceTiers: Row[];
+  if (isNewFormat) {
+    const rows = normalizeExactRows(
+      Array.isArray(weldRaw) ? weldRaw : undefined,
+      "thicknessMm",
+      "pricePerMeter",
+    );
+    weldPriceTiers = rows.length
+      ? rows
+      : normalizeExactRows(weldFallback, "thicknessMm", "pricePerMeter");
+  } else if (!Array.isArray(weldRaw) || !weldRaw.length) {
+    weldPriceTiers = normalizeExactRows(weldFallback, "thicknessMm", "pricePerMeter");
+  } else {
+    const rawRows = weldRaw as Row[];
+    const asLegRows =
+      prevSchema === 2
+        ? normalizeExactRows(rawRows, "legMm", "pricePerMeter")
+        : isOldRanges(rawRows, "legMm")
+          ? expandOldRanges(rawRows, "legMm", "legMm", "pricePerMeter", STD_LEGS)
+          : normalizeExactRows(rawRows, "legMm", "pricePerMeter");
+    const mapped = normalizeExactRows(
+      asLegRows.map((r) => ({ thicknessMm: r.legMm, pricePerMeter: r.pricePerMeter })),
+      "thicknessMm",
+      "pricePerMeter",
+    );
+    weldPriceTiers = mapped.length
+      ? mapped
+      : normalizeExactRows(d.weldPriceTiers, "thicknessMm", "pricePerMeter");
+  }
+
+  // --- гибка: три диапазона полупериметра, в каждом своя таблица цен по толщине
+  const defaultBend = normalizeBendRanges(d.bendPriceRanges, d.bendPriceRanges);
+  let bendPriceRanges: BendRangePrice[];
+  if (isNewFormat) {
+    bendPriceRanges = normalizeBendRanges(stored?.bendPriceRanges, defaultBend);
+  } else {
+    const oldTiersRaw =
+      Array.isArray(old.bendPriceTiers) && old.bendPriceTiers.length
+        ? (old.bendPriceTiers as Row[])
+        : [];
+    let baseRows: Row[] = [];
+    if (oldTiersRaw.length) {
+      baseRows = oldTiersRaw.some((r) => r && typeof r === "object" && "maxMm" in r)
+        ? normalizeExactRows(
+            expandOldRanges(oldTiersRaw, "maxMm", "thicknessMm", "priceEach", STD_THICKNESSES),
+            "thicknessMm",
+            "priceEach",
+          )
+        : normalizeExactRows(oldTiersRaw, "thicknessMm", "priceEach");
+    }
+    if (!baseRows.length) {
+      const flat = flatPrice(old.bendEach);
+      if (flat !== null) {
+        baseRows = normalizeExactRows(
+          seedTable(STD_BEND_THICKNESSES, "thicknessMm", "priceEach", flat),
+          "thicknessMm",
+          "priceEach",
+        );
+      }
+    }
+    bendPriceRanges = baseRows.length
+      ? BEND_RANGES.map((r, i) => ({
+          maxHalfPerimMm: r.maxHalfPerimMm,
+          tiers: baseRows.map((t) => ({
+            thicknessMm: Number(t.thicknessMm),
+            priceEach: roundM(Number(t.priceEach) * (i + 1)),
+          })),
+        }))
+      : defaultBend;
+  }
+
+  const markup = (v: unknown) => {
+    const n = toNum(v);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  };
 
   const out: Record<string, unknown> = {
     ...d,
     ...stored,
-    pierceEach: stored?.pierceEach ?? d.pierceEach,
-    bendEach: stored?.bendEach ?? d.bendEach,
-    gapByThickness: migrateTable(
-      stored?.gapByThickness,
-      "maxMm",
-      "thicknessMm",
-      "gapMm",
-      STD_THICKNESSES,
-      d.gapByThickness as unknown as Row[],
-    ),
-    cutPriceTiers: migrateTable(
-      cutRaw,
-      "maxMm",
-      "thicknessMm",
-      "pricePerMeter",
-      STD_THICKNESSES,
-      cutFallback,
-    ),
-    bendPriceTiers: migrateTable(
-      stored?.bendPriceTiers,
-      "maxMm",
-      "thicknessMm",
-      "priceEach",
-      STD_THICKNESSES,
-      bendFallback,
-    ),
-    weldPriceTiers: migrateTable(
-      weldRaw,
-      "legMm",
-      "legMm",
-      "pricePerMeter",
-      STD_LEGS,
-      weldFallback,
-      isNewFormat,
-    ),
+    wasteRate: flatPrice(stored?.wasteRate) ?? d.wasteRate,
+    zincPerTon: flatPrice(stored?.zincPerTon) ?? d.zincPerTon,
+    cutPerMeter: cutFlat ?? d.cutPerMeter,
+    weldPerMeter: weldFlat ?? d.weldPerMeter,
+    pierceEach: flatPrice(stored?.pierceEach) ?? d.pierceEach,
+    markupPct: markup(stored?.markupPct),
+    cutMarkupPct: markup(stored?.cutMarkupPct),
+    bendMarkupPct: markup(stored?.bendMarkupPct),
+    weldMarkupPct: markup(stored?.weldMarkupPct),
+    zincMarkupPct: markup(stored?.zincMarkupPct),
+    gapByThickness,
+    cutPriceTiers,
+    bendPriceRanges,
+    weldPriceTiers,
   };
   delete out.cutThicknessK;
   delete out.weldLegK;
+  delete out.bendPriceTiers;
+  delete out.bendEach;
   return out as unknown as Tariffs;
 }
-
-const roundM = (x: number) => Math.round(x * 100) / 100;
 
 export function saveSettings(db: Db, s: Settings): void {
   const stored: Settings =
     s.apiKey === KEY_MASK
       ? { ...s, apiKey: getSettings(db).apiKey } // маска — ключ не трогаем
       : s;
+  // schema 3 ставим, только если данные уже нового формата (из getSettings) или в них нет старых полей;
+  // старые данные, сохранённые напрямую, не помечаем — при следующем чтении они мигрируют
+  const nextSchema =
+    stored.schema === SCHEMA_VERSION || (stored.schema == null && !hasLegacyTariffs(stored))
+      ? SCHEMA_VERSION
+      : stored.schema;
   const out: Settings = {
     ...stored,
-    // schema 2 ставим, только если данные уже нового формата (из getSettings) или в них нет старых диапазонов/коэффициентов;
-    // старые данные, сохранённые напрямую, не помечаем — при следующем чтении они мигрируют как раньше
-    schema: stored.schema === 2 || !hasLegacyTariffs(stored) ? 2 : undefined,
+    schema: nextSchema,
     model: DEFAULT_MODEL,
     apiKey: stored.apiKey ? encryptSecret(stored.apiKey) : "",
   };

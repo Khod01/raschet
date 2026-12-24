@@ -1,7 +1,7 @@
 {
   "name": "raschet-app",
   "productName": "Расчёт",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Калькулятор стоимости производства деталей",
   "main": "electron-dist/main.cjs",
   "type": "module",

@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { addPriceTier, addTierRow, removeTierRow, STD_LEGS, STD_THICKNESSES } from "../core/calc";
-import type { Material, Tariffs } from "../core/types";
+import { addPriceTier, addTierRow, removeTierRow, STD_THICKNESSES, withMarkup } from "../core/calc";
+import {
+  BEND_RANGES,
+  round2,
+  type BendPriceTier,
+  type Material,
+  type Tariffs,
+  type WeldPriceTier,
+} from "../core/types";
 import { pageBounds, plural } from "../core/paging";
 import { DEFAULT_MODEL } from "../core/defaults";
 import type { Settings } from "../core/store";
 
 const num = (v: string) => (Number.isFinite(parseFloat(v.replace(",", "."))) ? parseFloat(v.replace(",", ".")) : 0);
+const fmtPrice = (x: number) => x.toLocaleString("ru-RU", { maximumFractionDigits: 2 });
 
 /** Сколько строк таблицы и сколько материалов показывать на одной странице */
 const TIER_PAGE = 6;
@@ -77,6 +85,8 @@ function TierTable({
   addLabel = "Добавить строку",
   removeLabel = "Удалить строку",
   minRows = 1,
+  effective,
+  effectiveHeader,
 }: {
   rows: Record<string, unknown>[];
   firstHeader: string;
@@ -91,6 +101,9 @@ function TierTable({
   addLabel?: string;
   removeLabel?: string;
   minRows?: number;
+  /** цена с наценкой операции — показывается отдельной колонкой и обновляется сразу */
+  effective?: (row: Record<string, unknown>) => number;
+  effectiveHeader?: string;
 }) {
   const [page, setPage] = useState(0);
   const prevLen = useRef(rows.length);
@@ -112,6 +125,7 @@ function TierTable({
           <tr>
             <th>{firstHeader}</th>
             <th>{secondHeader}</th>
+            {effective && <th className="eff-col">{effectiveHeader ?? "С наценкой"}</th>}
             {(onAdd || onRemove) && <th></th>}
           </tr>
         </thead>
@@ -140,6 +154,7 @@ function TierTable({
                     onChange={(e) => onRowChange(i, { [secondKey]: num(e.target.value) })}
                   />
                 </td>
+                {effective && <td className="eff-col">{fmtPrice(effective(r))}</td>}
                 {(onAdd || onRemove) && (
                   <td className="mat-actions">
                     {onRemove && (
@@ -188,9 +203,29 @@ function LookupHint({ subject }: { subject: string }) {
   return (
     <small className="range-hint">
       Как считается: цена берётся по {subject} детали из таблицы. Если такого значения в таблице нет —
-      по ближайшему (при равенстве — большему). Толщина и катет должны быть больше 0, цены — не
+      по ближайшему (при равенстве — большему). Значение должно быть больше 0, цены — не
       отрицательными, иначе строка не сохранится.
     </small>
+  );
+}
+
+/** Наценка операции: процент и пояснение, к каким ценам он применяется сразу */
+function MarkupField({
+  label,
+  value,
+  hint,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  hint: string;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <div className="markup-row">
+      <NumField label={label} unit="%" value={value} onChange={(v) => onChange(Math.max(0, v))} />
+      <small className="markup-note">{hint}</small>
+    </div>
   );
 }
 
@@ -314,6 +349,7 @@ export default function Settings() {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [openTiers, setOpenTiers] = useState<Record<string, boolean>>({});
   const [matPage, setMatPage] = useState(0);
+  const [weldMatId, setWeldMatId] = useState("");
   const loadedRef = useRef<Settings | null>(null);
   const latestRef = useRef<Settings | null>(null);
   const dirtyRef = useRef(false);
@@ -376,6 +412,25 @@ export default function Settings() {
     setS({ ...s, tariffs: { ...s.tariffs, ...patch } });
   };
 
+  /** Меняет таблицу цен по толщине внутри выбранного диапазона полупериметра гибки */
+  const updBendTiers = (
+    maxHalfPerimMm: number,
+    update: (tiers: BendPriceTier[]) => BendPriceTier[],
+  ) => {
+    if (!s) return;
+    const cur = s.tariffs.bendPriceRanges ?? [];
+    updTariffs({
+      bendPriceRanges: BEND_RANGES.map((r) => {
+        const found = cur.find((x) => x.maxHalfPerimMm === r.maxHalfPerimMm);
+        const tiers = Array.isArray(found?.tiers) ? found!.tiers : [];
+        return {
+          maxHalfPerimMm: r.maxHalfPerimMm,
+          tiers: r.maxHalfPerimMm === maxHalfPerimMm ? update(tiers) : tiers,
+        };
+      }),
+    });
+  };
+
   const toggleBlock = (k: string) => setOpenBlocks((o) => ({ ...o, [k]: !o[k] }));
   const toggleGroup = (k: string) => setOpenGroups((o) => ({ ...o, [k]: !o[k] }));
   const toggleTiers = (id: string) => setOpenTiers((o) => ({ ...o, [id]: !o[id] }));
@@ -404,7 +459,15 @@ export default function Settings() {
       ...s,
       materials: [
         ...s.materials,
-        { id: `m${Date.now().toString(36)}`, name: "Новый материал", density: 7850, pricePerTon: 75000, noZinc: false },
+        {
+          id: `m${Date.now().toString(36)}`,
+          name: "Новый материал",
+          density: 7850,
+          pricePerTon: 75000,
+          noZinc: false,
+          pierceEach: s.tariffs.pierceEach ?? 10,
+          weldPriceTiers: (s.tariffs.weldPriceTiers ?? []).map((t) => ({ ...t })),
+        },
       ],
     });
     // новый материал добавляется в конец — переходим на последнюю страницу
@@ -444,6 +507,20 @@ export default function Settings() {
   const matStart = matBounds.start;
   const visibleMaterials = s.materials.slice(matBounds.start, matBounds.end);
 
+  // таблица цен сварки выбранного материала (в интерфейсе — ₽/см, в данных — ₽/м)
+  const weldMatIdx = Math.max(0, s.materials.findIndex((m) => m.id === weldMatId));
+  const weldMat = s.materials[weldMatIdx] ?? null;
+  const weldTiers: WeldPriceTier[] =
+    weldMat?.weldPriceTiers?.length ? weldMat.weldPriceTiers : s.tariffs.weldPriceTiers;
+  const weldRows = weldTiers.map((t) => ({
+    thicknessMm: t.thicknessMm,
+    pricePerCm: round2(t.pricePerMeter / 100),
+  }));
+  const updWeldTiers = (next: WeldPriceTier[]) => {
+    if (!weldMat) return;
+    updMaterial(weldMatIdx, { weldPriceTiers: next });
+  };
+
   return (
     <section className="kit-section">
       <div className="section-heading">
@@ -453,7 +530,8 @@ export default function Settings() {
         </div>
         <p>
           Разделы сворачиваются — нажмите на заголовок, чтобы раскрыть. Изменения применяются к новым
-          расчётам и сохраняются автоматически.
+          расчётам и сохраняются автоматически. У каждой операции своя наценка; врезка задаётся для
+          каждого материала отдельно.
         </p>
       </div>
 
@@ -498,7 +576,7 @@ export default function Settings() {
       <SettingsBlock
         overline="ТАРИФЫ ПРОИЗВОДСТВА"
         title="Цены операций и раскладки"
-        summary="6 разделов · резка, гибка, сварка, цинкование, итог, раскладка"
+        summary="6 разделов · цены, наценки операций, итог и раскладка"
         open={!!openBlocks.tariffs}
         onToggle={() => toggleBlock("tariffs")}
       >
@@ -506,16 +584,24 @@ export default function Settings() {
           <Group
             title="Лазерная резка"
             hint="Влияет на строку «Лазерная резка»: длина реза × цена для толщины детали + проколы. Цены задаются для конкретных толщин, строки можно добавлять и убирать"
-            summary={`${tiersWord(s.tariffs.cutPriceTiers.length)} · врезка ${fmt(s.tariffs.pierceEach)} ₽/шт`}
+            summary={`${tiersWord(s.tariffs.cutPriceTiers.length)} · наценка ${fmt(s.tariffs.cutMarkupPct)}%`}
             open={!!openGroups.cut}
             onToggle={() => toggleGroup("cut")}
           >
+            <MarkupField
+              label="Наценка резки"
+              value={s.tariffs.cutMarkupPct}
+              hint="Применяется сразу к резке и врезке — колонка «С наценкой» обновляется при вводе"
+              onChange={(v) => updTariffs({ cutMarkupPct: v })}
+            />
             <TierTable
               rows={s.tariffs.cutPriceTiers as unknown as Record<string, unknown>[]}
               firstHeader="Толщина, мм"
               secondHeader="Резка, ₽/м"
               firstKey="thicknessMm"
               secondKey="pricePerMeter"
+              effective={(row) => withMarkup(Number(row.pricePerMeter), s.tariffs.cutMarkupPct)}
+              effectiveHeader="С наценкой, ₽/м"
               onRowChange={(i, patch) =>
                 updTariffs({
                   cutPriceTiers: s.tariffs.cutPriceTiers.map((r, idx) =>
@@ -532,84 +618,168 @@ export default function Settings() {
                 updTariffs({ cutPriceTiers: removeTierRow(s.tariffs.cutPriceTiers, i) })
               }
             />
-            <NumField label="Врезка (прокол)" unit="₽/шт" value={s.tariffs.pierceEach} onChange={(v) => updTariffs({ pierceEach: v })} />
             <LookupHint subject="толщине листа" />
-            <small>Прокол — это каждый контур на детали (внешний + каждое отверстие/паз): их считаем из DXF.</small>
+            <small>
+              Врезка (прокол) задаётся для каждого материала отдельно — в разделе «Материалы»; наценка
+              резки применяется и к ней. Прокол — это каждый контур на детали (внешний + каждое
+              отверстие/паз): их считаем из DXF.
+            </small>
           </Group>
 
           <Group
             title="Гибка"
-            hint="Влияет на строку «Гибка»: количество гибов × цена для толщины детали. Чем толще металл — тем выше цена гиба"
-            summary={tiersWord(s.tariffs.bendPriceTiers.length)}
+            hint="Влияет на строку «Гибка»: количество гибов × цена. Сначала выбирается диапазон по полупериметру детали (ширина + высота), внутри диапазона — цена по толщине металла"
+            summary={`3 диапазона · наценка ${fmt(s.tariffs.bendMarkupPct)}%`}
             open={!!openGroups.bend}
             onToggle={() => toggleGroup("bend")}
           >
-            <TierTable
-              rows={s.tariffs.bendPriceTiers as unknown as Record<string, unknown>[]}
-              firstHeader="Толщина, мм"
-              secondHeader="Гибка, ₽/гиб"
-              firstKey="thicknessMm"
-              secondKey="priceEach"
-              onRowChange={(i, patch) =>
-                updTariffs({
-                  bendPriceTiers: s.tariffs.bendPriceTiers.map((r, idx) =>
-                    idx === i ? { ...r, ...patch } : r,
-                  ),
-                })
-              }
-              onAdd={() =>
-                updTariffs({
-                  bendPriceTiers: addTierRow(s.tariffs.bendPriceTiers, "thicknessMm", STD_THICKNESSES),
-                })
-              }
-              onRemove={(i) =>
-                updTariffs({ bendPriceTiers: removeTierRow(s.tariffs.bendPriceTiers, i) })
-              }
+            <MarkupField
+              label="Наценка гибки"
+              value={s.tariffs.bendMarkupPct}
+              hint="Применяется сразу ко всем трём таблицам — колонка «С наценкой» обновляется при вводе"
+              onChange={(v) => updTariffs({ bendMarkupPct: v })}
             />
-            <LookupHint subject="толщине листа" />
+            <small className="range-hint">
+              Полупериметр детали = ширина + высота габарита (подставляется из DXF, при ручном вводе
+              можно поправить). До 499 мм — первый диапазон, 500–1500 мм — второй, свыше 1500 до
+              3000 мм — третий; больше 3000 мм считается по третьему. Внутри диапазона цена берётся по
+              толщине металла: ближайшая строка, при равенстве — большая. Для строки-диапазона вроде
+              «1,2–1,5 мм» укажите нижнюю границу 1,2 — тогда в неё попадут обе толщины.
+            </small>
+            {BEND_RANGES.map((r) => {
+              const range = s.tariffs.bendPriceRanges.find(
+                (x) => x.maxHalfPerimMm === r.maxHalfPerimMm,
+              );
+              const tiers = (range?.tiers ?? []) as BendPriceTier[];
+              return (
+                <div className="bend-range" key={r.maxHalfPerimMm}>
+                  <div className="range-label">
+                    Полупериметр <b>{r.label}</b>
+                  </div>
+                  <TierTable
+                    rows={tiers as unknown as Record<string, unknown>[]}
+                    firstHeader="Толщина, мм"
+                    secondHeader="Гибка, ₽/гиб"
+                    firstKey="thicknessMm"
+                    secondKey="priceEach"
+                    step="0.1"
+                    effective={(row) =>
+                      withMarkup(Number(row.priceEach), s.tariffs.bendMarkupPct)
+                    }
+                    effectiveHeader="С наценкой, ₽/гиб"
+                    onRowChange={(i, patch) =>
+                      updBendTiers(r.maxHalfPerimMm, (rows) =>
+                        rows.map((x, idx) => (idx === i ? { ...x, ...patch } : x)),
+                      )
+                    }
+                    onAdd={() =>
+                      updBendTiers(r.maxHalfPerimMm, (rows) =>
+                        addTierRow(rows, "thicknessMm", STD_THICKNESSES),
+                      )
+                    }
+                    onRemove={(i) =>
+                      updBendTiers(r.maxHalfPerimMm, (rows) => removeTierRow(rows, i))
+                    }
+                  />
+                </div>
+              );
+            })}
           </Group>
 
           <Group
             title="Сварка"
-            hint="Влияет на строку «Сварка»: длина швов × цена для катета шва. Цены задаются для конкретных катетов"
-            summary={`${s.tariffs.weldPriceTiers.length} ${plural(s.tariffs.weldPriceTiers.length, "катет", "катета", "катетов")}`}
+            hint="Влияет на строку «Сварка»: длина швов × цена. Цены свои для каждого материала и заданы за сантиметр шва, как в прайсах; по толщине металла берётся ближайшая строка (при равенстве — большая). Катет шва указывать не нужно — цена уже определяется толщиной металла и материалом"
+            summary={`по материалам · наценка ${fmt(s.tariffs.weldMarkupPct)}%`}
             open={!!openGroups.weld}
             onToggle={() => toggleGroup("weld")}
           >
-            <TierTable
-              rows={s.tariffs.weldPriceTiers as unknown as Record<string, unknown>[]}
-              firstHeader="Катет, мм"
-              secondHeader="Сварка, ₽/м"
-              firstKey="legMm"
-              secondKey="pricePerMeter"
-              onRowChange={(i, patch) =>
-                updTariffs({
-                  weldPriceTiers: s.tariffs.weldPriceTiers.map((r, idx) =>
-                    idx === i ? { ...r, ...patch } : r,
-                  ),
-                })
-              }
-              onAdd={() =>
-                updTariffs({
-                  weldPriceTiers: addTierRow(s.tariffs.weldPriceTiers, "legMm", STD_LEGS),
-                })
-              }
-              onRemove={(i) =>
-                updTariffs({ weldPriceTiers: removeTierRow(s.tariffs.weldPriceTiers, i) })
-              }
+            <MarkupField
+              label="Наценка сварки"
+              value={s.tariffs.weldMarkupPct}
+              hint="Применяется сразу ко всем материалам — колонка «С наценкой» обновляется при вводе"
+              onChange={(v) => updTariffs({ weldMarkupPct: v })}
             />
-            <LookupHint subject="катету шва" />
-            <small>Катет — размер треугольника шва (К3 = 3 мм). Если на чертеже катет не указан, в расчёте берётся 4 мм.</small>
+            {s.materials.length === 0 ? (
+              <div className="materials-empty">
+                Сначала добавьте материал в разделе «Материалы» — у каждого материала своя таблица цен
+                сварки.
+              </div>
+            ) : (
+              <>
+                <div className="mat-tabs" role="tablist" aria-label="Материал для цен сварки">
+                  {s.materials.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={m.id === weldMat?.id}
+                      className={m.id === weldMat?.id ? "active" : ""}
+                      onClick={() => setWeldMatId(m.id)}
+                    >
+                      {m.name}
+                    </button>
+                  ))}
+                </div>
+                <TierTable
+                  rows={weldRows as unknown as Record<string, unknown>[]}
+                  firstHeader="Толщина, мм"
+                  secondHeader="Сварка, ₽/см"
+                  firstKey="thicknessMm"
+                  secondKey="pricePerCm"
+                  pageSize={TIER_PAGE}
+                  effective={(row) =>
+                    withMarkup(Number(row.pricePerCm), s.tariffs.weldMarkupPct)
+                  }
+                  effectiveHeader="С наценкой, ₽/см"
+                  onRowChange={(i, patch) => {
+                    const cur = weldMat?.weldPriceTiers?.length
+                      ? weldMat.weldPriceTiers
+                      : s.tariffs.weldPriceTiers;
+                    updWeldTiers(
+                      cur.map((t, idx) =>
+                        idx === i
+                          ? {
+                              thicknessMm: patch.thicknessMm ?? t.thicknessMm,
+                              pricePerMeter:
+                                patch.pricePerCm !== undefined
+                                  ? round2(patch.pricePerCm * 100)
+                                  : t.pricePerMeter,
+                            }
+                          : t,
+                      ),
+                    );
+                  }}
+                  onAdd={() => updWeldTiers(addTierRow(weldTiers, "thicknessMm", STD_THICKNESSES))}
+                  onRemove={(i) => updWeldTiers(removeTierRow(weldTiers, i))}
+                />
+              </>
+            )}
+            <small>
+              Цена вводится за сантиметр шва (₽/см); в расчёте длина швов переводится в метры и
+              умножается на цену за метр. Например, шов 300 мм при цене 2 ₽/см = 6 ₽ (0,3 м × 200 ₽/м).
+              Катет шва на цену не влияет — он не нужен для расчёта. Наценка сварки применяется ко
+              всем швам детали.
+            </small>
           </Group>
 
           <Group
             title="Цинкование"
-            hint="Влияет на строку «Цинкование»: вес × цена"
-            summary={`${fmt(s.tariffs.zincPerTon)} ₽/т`}
+            hint="Влияет на строку «Цинкование»: вес детали × цена за тонну × (1 + наценка)"
+            summary={`${fmt(s.tariffs.zincPerTon)} ₽/т · наценка ${fmt(s.tariffs.zincMarkupPct)}%`}
             open={!!openGroups.zinc}
             onToggle={() => toggleGroup("zinc")}
           >
             <NumField label="За тонну" unit="₽/т" value={s.tariffs.zincPerTon} onChange={(v) => updTariffs({ zincPerTon: v })} />
+            <MarkupField
+              label="Наценка цинкования"
+              value={s.tariffs.zincMarkupPct}
+              hint="Применяется сразу к цене за тонну"
+              onChange={(v) => updTariffs({ zincMarkupPct: v })}
+            />
+            <div className="price-preview">
+              <span>Цена с наценкой</span>
+              <b>{fmtPrice(withMarkup(s.tariffs.zincPerTon, s.tariffs.zincMarkupPct))} ₽/т</b>
+            </div>
           </Group>
 
           <Group
@@ -672,7 +842,9 @@ export default function Settings() {
         <small className="group-hint">
           Влияет на строку «Металл»: вес × цена ₽/т для толщины детали. Вес считается из DXF:
           площадь × толщина × <b>плотность</b> — поэтому плотность обязательна для каждого материала.
-          Отход и раскладка — в разделе «Тарифы производства».
+          Здесь же задаётся цена врезки (прокола) для каждого материала — она входит в строку
+          «Лазерная резка». Цены сварки по толщине — в разделе «Тарифы производства» → «Сварка». Отход
+          и раскладка — там же.
         </small>
 
         {visibleMaterials.length === 0 && (
@@ -710,6 +882,27 @@ export default function Settings() {
                       aria-label="Плотность материала"
                     />
                     <b>кг/м³</b>
+                  </div>
+                </div>
+                <div className="field-demo material-pierce">
+                  <label>Врезка (прокол), ₽/шт</label>
+                  <div
+                    className={
+                      (m.pierceEach ?? s.tariffs.pierceEach ?? 10) < 0
+                        ? "text-field error-field"
+                        : "text-field"
+                    }
+                  >
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      className={(m.pierceEach ?? s.tariffs.pierceEach ?? 10) < 0 ? "invalid" : ""}
+                      value={m.pierceEach ?? s.tariffs.pierceEach ?? 10}
+                      onChange={(e) => updMaterial(idxOf, { pierceEach: num(e.target.value) })}
+                      aria-label={`Цена врезки для материала ${m.name}`}
+                    />
+                    <b>₽/шт</b>
                   </div>
                 </div>
                 <button
