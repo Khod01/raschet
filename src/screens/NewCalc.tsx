@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
-import { gapFor, materialPrice, nestOnSheet, validateInput, type NestResult } from "../core/calc";
+import { gapFor, materialPrice, nestOnSheet, sheetMetalBreakdown, validateInput, type NestResult } from "../core/calc";
 import { round2 } from "../core/types";
 import type { DxfGeometry, DrawingData, Material, OperationKey, SmetaInput } from "../core/types";
 import type { Settings } from "../core/store";
@@ -188,6 +188,8 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
     setDxfError(null);
     setGeometry(null);
     setManualWeight("");
+    // старый полупериметр от предыдущей детали не должен пережить неудачную замену DXF
+    setHalfPerim("");
     const text = await f.text();
     setDxf({ name: f.name, text });
     try {
@@ -246,10 +248,18 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
 
   const partsPerSheetCalc = nest?.count ?? 0;
 
-  const sheetWeightKg = useMemo(() => {
-    if (!partsPerSheetCalc || !material || !(Number(thickness) > 0)) return 0;
-    return (Number(sheetW) / 1000) * (Number(sheetH) / 1000) * Number(thickness) * material.density;
-  }, [partsPerSheetCalc, material, thickness, sheetW, sheetH]);
+  // тот же расчёт, что и в смете: толщина в мм переводится в метры, округления совпадают с metalInfo
+  const sheetMetal = useMemo(() => {
+    if (!partsPerSheetCalc || !material || !(Number(thickness) > 0)) return null;
+    return sheetMetalBreakdown(
+      { w: Number(sheetW), h: Number(sheetH) },
+      Number(thickness),
+      material.density,
+      materialPrice(material, Number(thickness) || 0),
+      Math.max(1, Math.round(Number(qty) || 1)),
+      partsPerSheetCalc,
+    );
+  }, [partsPerSheetCalc, material, thickness, sheetW, sheetH, qty]);
 
   const draftInput: SmetaInput = useMemo(
     () => ({
@@ -304,6 +314,14 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
 
   const needMaterial = ops.zinc || ops.weld || (ops.cut && !customerMetal);
   const needWeight = (ops.zinc || (ops.cut && !customerMetal)) && !geometry;
+
+  // если материал снова обязателен (включили резку/сварку/цинкование), а в селекте осталось
+  // «— не нужен —» от режима «только гибка», подставляем первый материал из настроек
+  useEffect(() => {
+    if (!settings || !needMaterial) return;
+    if (materialId && settings.materials.some((m) => m.id === materialId)) return;
+    if (settings.materials[0]) setMaterialId(settings.materials[0].id);
+  }, [needMaterial, materialId, settings]);
 
   const opCards = [
     { key: "cut", label: "Лазерная резка", sub: geometry ? `${fmt(geometry.cutLengthM)} м реза` : "нужен DXF" },
@@ -537,13 +555,13 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
                       <div className="metrics nest-metrics">
                         <div><span>Влезает на лист</span><b>{nest.count} шт</b></div>
                         {Number(qty) >= 1 && nest.count > 0 && (() => {
-                          const sheets = Math.ceil(Math.max(1, Math.round(Number(qty) || 1)) / nest.count);
-                          const metalApplies = ops.cut && !customerMetal && material;
+                          const sheets = sheetMetal?.sheets ?? Math.ceil(Math.max(1, Math.round(Number(qty) || 1)) / nest.count);
+                          const metalApplies = ops.cut && !customerMetal && sheetMetal;
                           return (
                             <>
                               <div><span>Тираж {Math.round(Number(qty))} шт — потребуется</span><b>{sheets} лист(ов)</b></div>
-                              {metalApplies && sheetWeightKg > 0 && (
-                                <div><span>Металл на тираж</span><b>{fmt(round2(sheets * (sheetWeightKg / 1000) * materialPrice(material, Number(thickness) || 0)))} ₽</b></div>
+                              {metalApplies && sheetMetal && (
+                                <div><span>Металл на тираж</span><b>{fmt(sheetMetal.metalTotal)} ₽</b></div>
                               )}
                               {ops.cut && customerMetal && (
                                 <div><span>Металл заказчика</span><b>в смету не включается</b></div>
@@ -554,10 +572,10 @@ export default function NewCalc({ onComputed }: { onComputed: (draft: Draft) => 
                             </>
                           );
                         })()}
-                        {ops.cut && !customerMetal && material && sheetWeightKg > 0 && (
+                        {ops.cut && !customerMetal && sheetMetal && (
                           <>
-                            <div><span>Вес листа</span><b>{fmt(sheetWeightKg)} кг</b></div>
-                            <div><span>Цена листа</span><b>{fmt((sheetWeightKg / 1000) * materialPrice(material, Number(thickness) || 0))} ₽</b></div>
+                            <div><span>Вес листа</span><b>{fmt(sheetMetal.sheetWeightKg)} кг</b></div>
+                            <div><span>Цена листа</span><b>{fmt(sheetMetal.sheetCost)} ₽</b></div>
                           </>
                         )}
                       </div>

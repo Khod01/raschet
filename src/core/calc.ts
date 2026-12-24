@@ -222,6 +222,54 @@ export function partWeightKg(input: SmetaInput): number {
   return (areaM2 - holesAreaM2) * (thicknessMm / 1000) * material.density;
 }
 
+export interface SheetMetalBreakdown {
+  /** сколько целых листов нужно на тираж */
+  sheets: number;
+  /** вес одного листа, кг (округлён для показа, как в metalInfo) */
+  sheetWeightKg: number;
+  /** цена одного листа, ₽ */
+  sheetCost: number;
+  /** металл на одну деталь, ₽ (округлён, как строка «Металл» в смете) */
+  metalAmountPerPart: number;
+  /** металл на весь тираж, ₽ (с учётом поштучного округления сметы) */
+  metalTotal: number;
+}
+
+/**
+ * Металл по листам для раскладки: вес листа (толщина в мм → м), цена листа,
+ * число листов и металл на деталь/тираж. Общий расчёт для сметы и панели
+ * «Раскладка на лист», чтобы единицы измерения и округления не расходились.
+ */
+export function sheetMetalBreakdown(
+  sheet: { w: number; h: number },
+  thicknessMm: number,
+  densityKgM3: number,
+  pricePerTon: number,
+  qty: number,
+  partsPerSheet: number,
+): SheetMetalBreakdown | null {
+  if (
+    !(sheet.w > 0 && sheet.h > 0 && thicknessMm > 0 && densityKgM3 > 0 && partsPerSheet > 0) ||
+    !Number.isFinite(pricePerTon) ||
+    pricePerTon < 0
+  ) {
+    return null;
+  }
+  const q = Math.max(1, Math.round(qty) || 1);
+  const sheetM2 = (sheet.w * sheet.h) / 1e6;
+  const weightKg = sheetM2 * (thicknessMm / 1000) * densityKgM3;
+  const sheetCost = round2((weightKg / 1000) * pricePerTon);
+  const sheets = Math.ceil(q / partsPerSheet);
+  const metalAmountPerPart = round2((sheets * sheetCost) / q);
+  return {
+    sheets,
+    sheetWeightKg: round2(weightKg),
+    sheetCost,
+    metalAmountPerPart,
+    metalTotal: round2(metalAmountPerPart * q),
+  };
+}
+
 const labels: Record<OperationKey | "metal", string> = {
   metal: "Металл",
   cut: "Лазерная резка",
@@ -250,17 +298,25 @@ export function computeSmeta(input: SmetaInput, tariffs: Tariffs, markupPct: num
     let metalAmount: number;
     if (input.partsPerSheet > 0 && input.sheet) {
       // металл по листам: лист цельный, отход не применяется
-      const sheetM2 = (input.sheet.w * input.sheet.h) / 1e6;
-      const sheetWeightKg = sheetM2 * (input.thicknessMm / 1000) * input.material!.density;
-      const sheetCost = round2((sheetWeightKg / 1000) * pricePerTon);
-      const sheets = Math.ceil(qty / input.partsPerSheet);
-      metalAmount = round2((sheets * sheetCost) / qty);
-      metalInfo = {
-        sheets,
-        partsPerSheet: input.partsPerSheet,
-        sheetWeightKg: round2(sheetWeightKg),
-        sheetCost,
-      };
+      const sheet = sheetMetalBreakdown(
+        input.sheet,
+        input.thicknessMm,
+        input.material!.density,
+        pricePerTon,
+        qty,
+        input.partsPerSheet,
+      );
+      if (sheet) {
+        metalAmount = sheet.metalAmountPerPart;
+        metalInfo = {
+          sheets: sheet.sheets,
+          partsPerSheet: input.partsPerSheet,
+          sheetWeightKg: sheet.sheetWeightKg,
+          sheetCost: sheet.sheetCost,
+        };
+      } else {
+        metalAmount = round2(weightTon * pricePerTon * (1 + tariffs.wasteRate));
+      }
     } else {
       metalAmount = round2(weightTon * pricePerTon * (1 + tariffs.wasteRate));
     }

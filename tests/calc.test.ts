@@ -15,6 +15,7 @@ import {
   pierceBasePrice,
   piercePrice,
   removeTierRow,
+  sheetMetalBreakdown,
   validateInput,
   weldBasePrice,
   weldPrice,
@@ -293,6 +294,32 @@ describe("новые функции", () => {
     );
     expect(r.metalInfo!.sheets).toBe(1);
     expect(r.rows.find((x) => x.key === "metal")!.amount).toBeCloseTo(5519.53125 / 4, 2);
+  });
+
+  it("раскладка: панель и смета считают вес листа и металл одинаково (толщина в метрах)", () => {
+    // 1250×2500×3 мм: 1,25 × 2,5 × 0,003 × 7850 = 73,59375 кг, а не 73 593,75 кг
+    const b = sheetMetalBreakdown({ w: 1250, h: 2500 }, 3, 7850, 75000, 100, 195)!;
+    expect(b.sheets).toBe(1);
+    expect(b.sheetWeightKg).toBe(73.59);
+    expect(b.sheetCost).toBe(5519.53);
+    expect(b.metalAmountPerPart).toBe(55.2);
+    expect(b.metalTotal).toBe(5520);
+    expect(sheetMetalBreakdown({ w: 0, h: 2500 }, 3, 7850, 75000, 100, 195)).toBeNull();
+    expect(sheetMetalBreakdown({ w: 1250, h: 2500 }, 3, 7850, 75000, 100, 0)).toBeNull();
+
+    const r = computeSmeta(
+      { ...baseInput, qty: 100, partsPerSheet: 195, sheet: { w: 1250, h: 2500 } },
+      baseTariffs,
+      0,
+    );
+    expect(r.metalInfo).toEqual({
+      sheets: b.sheets,
+      partsPerSheet: 195,
+      sheetWeightKg: b.sheetWeightKg,
+      sheetCost: b.sheetCost,
+    });
+    expect(r.rows.find((x) => x.key === "metal")!.amount).toBe(b.metalAmountPerPart);
+    expect(b.metalTotal).toBe(5520);
   });
 
   it("гибка: диапазон выбирается по полупериметру детали", () => {

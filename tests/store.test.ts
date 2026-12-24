@@ -24,6 +24,8 @@ import {
   zincPrice,
 } from "../src/core/calc";
 import { defaultTariffs, defaultMaterials } from "../src/core/defaults";
+import { migrateSettingsSnapshot, migrateMaterialSnapshot } from "../src/core/migrate";
+import type { Material, Tariffs } from "../src/core/types";
 
 let dir: string;
 let db: Db;
@@ -472,6 +474,12 @@ describe("settings", () => {
     // рендерер сохранил настройки с маской — ключ не затёрся
     saveSettings(db, masked);
     expect(getSettings(db).apiKey).toBe("oc_sk_realkey9876");
+    // случайно дописанный символ к маске тоже не считается новым ключом
+    saveSettings(db, { ...masked, apiKey: `${KEY_MASK}X` });
+    expect(getSettings(db).apiKey).toBe("oc_sk_realkey9876");
+    // полностью стёртый ключ сохраняется как пустой
+    saveSettings(db, { ...masked, apiKey: "" });
+    expect(getSettings(db).apiKey).toBe("");
   });
 
   it("новый формат schema 3: цены, гибка по диапазонам, наценки и таблицы материалов переживают сохранение", () => {
@@ -561,6 +569,113 @@ describe("settings", () => {
     ]);
     expect(s2.tariffs.weldPriceTiers).toEqual([{ thicknessMm: 3, pricePerMeter: 500, legLabel: "3–4" }]);
     expect(weldPrice(s2.tariffs, 2, s2.materials[0])).toBe(400);
+  });
+
+  it("снимок настроек старого черновика (schema 2) мигрирует так же, как хранилище", () => {
+    const legacy = {
+      apiKey: "••••••••",
+      model: DEFAULT_MODEL,
+      schema: 2,
+      tariffs: {
+        wasteRate: 0.15,
+        cutPerMeter: 35,
+        bendEach: 40,
+        weldPerMeter: 800,
+        zincPerTon: 36000,
+        markupPct: 5,
+        pierceEach: 2.5,
+        cutPriceTiers: [{ thicknessMm: 2, pricePerMeter: 30 }],
+        bendPriceTiers: [
+          { thicknessMm: 3, priceEach: 40 },
+          { thicknessMm: 5, priceEach: 60 },
+        ],
+        weldPriceTiers: [
+          { legMm: 4, pricePerMeter: 800 },
+          { legMm: 6, pricePerMeter: 1200 },
+        ],
+        gapByThickness: [{ thicknessMm: 3, gapMm: 5 }],
+      },
+      materials: [
+        {
+          id: "st3",
+          name: "Ст3",
+          density: 7850,
+          pricePerTon: 75000,
+          noZinc: false,
+          priceTiers: [
+            { thicknessMm: 3, pricePerTon: 78000 },
+            { thicknessMm: 5, pricePerTon: 72000 },
+          ],
+        },
+      ],
+      sheet: { w: 1250, h: 2500, kerf: 3 },
+    };
+    const snap = migrateSettingsSnapshot(legacy);
+    expect(snap.schema).toBe(3);
+    expect(snap.tariffs.bendPriceRanges.map((r) => r.maxHalfPerimMm)).toEqual([499, 1500, 3000]);
+    expect(bendPrice(snap.tariffs, 5, 800)).toBe(120); // 60 × 2, второй диапазон
+    expect(bendPrice(snap.tariffs, 5, 100)).toBe(60); // 60 × 1, первый диапазон
+    expect(weldPrice(snap.tariffs, 4)).toBe(800);
+    expect(weldPrice(snap.tariffs, 6)).toBe(1200);
+    expect(snap.materials[0].pierceEach).toBe(2.5);
+    expect(snap.materials[0].weldPriceTiers).toEqual([
+      { thicknessMm: 4, pricePerMeter: 800 },
+      { thicknessMm: 6, pricePerMeter: 1200 },
+    ]);
+    expect(snap.tariffs.bendEach).toBeUndefined();
+    expect("bendPriceTiers" in snap.tariffs).toBe(false);
+
+    // материал из черновика без pierceEach/weldPriceTiers мигрирует теми же правилами
+    const draftMaterial = {
+      id: "st3",
+      name: "Ст3 (снимок)",
+      density: 7850,
+      pricePerTon: 75000,
+      noZinc: false,
+      priceTiers: legacy.materials[0].priceTiers,
+    } as unknown as Material;
+    const mat = migrateMaterialSnapshot(draftMaterial, snap.tariffs, 2)!;
+    expect(mat.pierceEach).toBe(2.5);
+    expect(mat.weldPriceTiers).toEqual(snap.materials[0].weldPriceTiers);
+    expect(materialPrice(mat, 5)).toBe(72000);
+    expect(migrateMaterialSnapshot(null, snap.tariffs, 2)).toBeNull();
+
+    // снимок schema 3 мигрируется идемпотентно (повторное открытие/сохранение не меняет цены)
+    const again = migrateSettingsSnapshot({
+      ...legacy,
+      schema: 3,
+      tariffs: snap.tariffs as unknown as Tariffs,
+      materials: snap.materials,
+    });
+    expect(bendPrice(again.tariffs, 5, 800)).toBe(120);
+    expect(weldPrice(again.tariffs, 6)).toBe(1200);
+    expect(again.materials[0].weldPriceTiers).toEqual(snap.materials[0].weldPriceTiers);
+  });
+
+  it("битый priceTiers (не массив) и не-массив materials не роняют загрузку настроек", () => {
+    const s = getSettings(db);
+    s.materials = [
+      {
+        id: "m1",
+        name: "Тест",
+        density: 7850,
+        pricePerTon: 54321,
+        noZinc: false,
+        priceTiers: "broken" as unknown as Material["priceTiers"],
+      },
+    ];
+    saveSettings(db, s);
+    const loaded = getSettings(db);
+    expect(loaded.materials).toHaveLength(1);
+    expect(loaded.materials[0].priceTiers).toBeUndefined();
+    expect(materialPrice(loaded.materials[0], 3)).toBe(54321);
+    expect(loaded.materials[0].pierceEach).toBe(10);
+
+    // hasLegacyTariffs / getSettings не падают, если materials — не массив
+    const broken = { ...loaded, schema: undefined, materials: "bad" } as never;
+    expect(() => saveSettings(db, broken)).not.toThrow();
+    expect(() => getSettings(db)).not.toThrow();
+    expect(getSettings(db).materials).toEqual([]);
   });
 
   it("битые строки таблиц выбрасываются, сортируются и не дублируются (schema 3)", () => {

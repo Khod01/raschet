@@ -1336,6 +1336,7 @@ footer > span {
 .smeta-table th, .smeta-table td { padding: 10px 12px; border-bottom: 1px solid rgba(105, 116, 110, 0.25); text-align: left; font-size: 13px; }
 .smeta-table th { color: #69746E; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
 .smeta-table td:last-child, .smeta-table th:last-child { text-align: right; }
+.tier-table-wrap { width: 100%; overflow-x: auto; }
 .coeff-table input { width: 90px; }
 .coeff-table input.invalid, .material-base-price input.invalid { border-color: #c0392b; background: rgba(192, 57, 43, 0.06); }
 .coeff-table td:first-child input { width: auto; }
@@ -1531,7 +1532,7 @@ html[data-theme="dark"] .footer-brand small { color: var(--muted); }
 .pager-btn:hover:not(:disabled) { border-color: #a7b2aa; background: #fafcfa; }
 .pager-btn:disabled { opacity: 0.4; cursor: default; }
 .pager-prev { display: inline-flex; transform: rotate(180deg); }
-.coeff-table .row-remove { width: 30px; height: 30px; padding: 0; }
+.coeff-table .button.row-remove { width: 30px; height: 30px; padding: 0; }
 
 .materials-empty { margin: 10px 0; padding: 14px; border: 1px dashed rgba(105, 116, 110, 0.4); border-radius: 8px; color: #69746e; font-size: 13px; }
 .material-card { margin: 10px 0; padding: 12px 14px; border: 1px solid rgba(105, 116, 110, 0.3); border-radius: 8px; background: rgba(105, 116, 110, 0.05); }
@@ -1616,6 +1617,9 @@ html[data-theme="dark"] .material-price-row { color: var(--text-2); }
 .coeff-table td { vertical-align: middle; }
 .coeff-table .eff-col, .coeff-table th.eff-col { padding-right: 14px; text-align: right; white-space: nowrap; color: #3f4f45; font-weight: 600; }
 .coeff-table input.leg-input { width: 112px; }
+.smeta-params { margin-bottom: 14px; }
+.smeta-params .params-grid { gap: 14px 18px; }
+.smeta-params .field-demo { max-width: 420px; }
 
 /* новый расчёт: шаги */
 .calc-stack { display: flex; flex-direction: column; gap: 18px; }
@@ -1762,4 +1766,18 @@ html[data-theme="dark"] .coeff-table .eff-col { color: var(--text-2); }
   .dxf-result .newcalc-grid { grid-template-columns: 1fr; }
   .compute-bar { align-items: stretch; }
   .calc-submit { width: 100%; }
+}
+
+/* таблицы тарифов на минимальной ширине окна (~1000 px): компактные колонки,
+   чтобы «С наценкой» и кнопки удаления не обрезались; запасной вариант — прокрутка в .tier-table-wrap */
+@media (max-width: 1200px) {
+  .coeff-table { margin: 8px 0; }
+  .coeff-table th, .coeff-table td { padding: 7px 5px; }
+  .coeff-table th { font-size: 10px; letter-spacing: 0.04em; }
+  .coeff-table input { width: 66px; padding-inline: 6px; }
+  .coeff-table td:first-child input { width: 54px; }
+  .coeff-table input.leg-input { width: 82px; min-width: 0; }
+  .coeff-table .eff-col, .coeff-table th.eff-col { padding-right: 8px; }
+  .coeff-table th.eff-col { white-space: normal; letter-spacing: 0.03em; }
+  .coeff-table .button.row-remove { width: 26px; height: 26px; padding: 0; }
 }

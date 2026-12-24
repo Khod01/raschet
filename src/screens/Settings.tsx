@@ -129,6 +129,7 @@ function TierTable({
 
   return (
     <>
+      <div className="tier-table-wrap">
       <table className="smeta-table coeff-table">
         <thead>
           <tr>
@@ -198,6 +199,7 @@ function TierTable({
           })}
         </tbody>
       </table>
+      </div>
       <div className="tier-footer">
         {onAdd ? (
           <button type="button" className="button secondary small" onClick={onAdd}>
@@ -538,6 +540,7 @@ export default function Settings() {
     thicknessMm: t.thicknessMm,
     legLabel: t.legLabel ?? "",
     pricePerCm: round2(t.pricePerMeter / 100),
+    pricePerMeter: t.pricePerMeter,
   }));
   const updWeldTiers = (next: WeldPriceTier[]) => {
     if (!weldMat) return;
@@ -744,6 +747,7 @@ export default function Settings() {
                   ))}
                 </div>
                 <TierTable
+                  key={weldMat?.id ?? "none"}
                   rows={weldRows as unknown as Record<string, unknown>[]}
                   firstHeader="Толщина, мм"
                   textKey="legLabel"
@@ -753,8 +757,9 @@ export default function Settings() {
                   firstKey="thicknessMm"
                   secondKey="pricePerCm"
                   pageSize={TIER_PAGE}
+                  // считаем от полной цены ₽/м, а не от округлённой для показа ₽/см
                   effective={(row) =>
-                    withMarkup(Number(row.pricePerCm), s.tariffs.weldMarkupPct)
+                    withMarkup(Number(row.pricePerMeter), s.tariffs.weldMarkupPct) / 100
                   }
                   effectiveHeader="С наценкой, ₽/см"
                   onRowChange={(i, patch) => {

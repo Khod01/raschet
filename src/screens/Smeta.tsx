@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Icon } from "../components/Icon";
 import { computeSmeta, validateInput } from "../core/calc";
+import { migrateMaterialSnapshot, migrateSettingsSnapshot } from "../core/migrate";
 import { round2 } from "../core/types";
 import type { Draft } from "./NewCalc";
 
@@ -20,9 +21,45 @@ export default function Smeta({
   onBack: () => void;
   onSaved: (id: string) => void;
 }) {
-  const [markup, setMarkup] = useState(initialMarkup ?? draft.settings.tariffs.markupPct);
+  // Снимок настроек в черновике из истории мог быть сохранён прошлой версией (schema 2).
+  // Приводим его к schema 3 теми же чистыми функциями, что и хранилище, иначе гибка/сварка
+  // молча посчитались бы по запасным плоским ценам.
+  const draftSettings = useMemo(() => migrateSettingsSnapshot(draft.settings), [draft.settings]);
+  const prevSchema =
+    typeof draft.settings?.schema === "number" && Number.isFinite(draft.settings.schema)
+      ? draft.settings.schema
+      : 0;
+  const recoveredMaterial = useMemo(
+    () => migrateMaterialSnapshot(draft.material, draftSettings.tariffs, prevSchema),
+    [draft.material, draftSettings.tariffs, prevSchema],
+  );
+  const materialOptions = useMemo(() => {
+    const list = draftSettings.materials;
+    if (recoveredMaterial && !list.some((m) => m.id === recoveredMaterial.id)) {
+      return [recoveredMaterial, ...list];
+    }
+    return list;
+  }, [draftSettings.materials, recoveredMaterial]);
+  const [materialId, setMaterialId] = useState(() => recoveredMaterial?.id ?? "");
+  const material = useMemo(
+    () => materialOptions.find((m) => m.id === materialId) ?? null,
+    [materialOptions, materialId],
+  );
+  // у черновиков до v1.0.4 полупериметра нет — берём габарит из DXF (ширина + высота), если он есть
+  const geometryHalfPerim = draft.geometry
+    ? round2(draft.geometry.boundsMm.w + draft.geometry.boundsMm.h)
+    : 0;
+  const [halfPerim, setHalfPerim] = useState(() =>
+    draft.halfPerimMm && draft.halfPerimMm > 0 ? draft.halfPerimMm : geometryHalfPerim,
+  );
+  const [markup, setMarkup] = useState(initialMarkup ?? draftSettings.tariffs.markupPct);
   const [savedId, setSavedId] = useState<string | null>(historyId);
   const [busy, setBusy] = useState(false);
+
+  const ops = draft.operations;
+  const needMaterial =
+    ops.includes("zinc") || ops.includes("weld") || (ops.includes("cut") && !(draft.customerMetal ?? false));
+  const showHalfPerim = ops.includes("bend");
 
   const input = useMemo(
     () => ({
@@ -30,16 +67,11 @@ export default function Smeta({
       holes: draft.geometry?.holes ?? [],
       areaM2: draft.geometry?.areaM2 ?? 0,
       holesAreaM2: draft.geometry?.holesAreaM2 ?? 0,
-      // у черновиков до v1.0.4 полупериметра нет — берём габарит из DXF (ширина + высота)
-      halfPerimMm:
-        draft.halfPerimMm ??
-        (draft.geometry
-          ? round2(draft.geometry.boundsMm.w + draft.geometry.boundsMm.h)
-          : 0),
+      halfPerimMm: halfPerim,
       thicknessMm: draft.thicknessMm,
       bends: draft.ai?.bends ?? 0,
       welds: draft.ai?.welds ?? [],
-      material: draft.material,
+      material,
       qty: draft.qty,
       operations: draft.operations,
       customerMetal: draft.customerMetal ?? false,
@@ -48,19 +80,32 @@ export default function Smeta({
       sheet: draft.sheet ?? null,
       manualWeightKg: draft.manualWeightKg ?? null,
     }),
-    [draft],
+    [draft, halfPerim, material],
   );
 
   const errors = validateInput(input);
   const result = useMemo(() => {
     if (errors.length) return null;
-    return computeSmeta(input, draft.settings.tariffs, markup);
-  }, [input, draft.settings.tariffs, markup, errors]);
+    return computeSmeta(input, draftSettings.tariffs, markup);
+  }, [input, draftSettings.tariffs, markup, errors]);
 
   const save = async (status: "draft" | "ready") => {
     if (!result) return;
     setBusy(true);
     const id = savedId ?? `MC-${Date.now().toString(36).toUpperCase()}`;
+    // сохраняем уже мигрированный снимок настроек и уточнённые параметры (полупериметр, материал),
+    // чтобы старый черновик после пересохранения открывался и считался так же
+    const nextDraft: Draft = {
+      ...draft,
+      halfPerimMm: halfPerim > 0 ? halfPerim : (draft.halfPerimMm ?? 0),
+      material: material ?? draft.material,
+      settings: {
+        ...draft.settings,
+        schema: draftSettings.schema,
+        tariffs: draftSettings.tariffs,
+        materials: draftSettings.materials,
+      },
+    };
     const calc = {
       id,
       title: draft.title,
@@ -68,7 +113,7 @@ export default function Smeta({
       createdAt: new Date().toISOString(),
       total: result.total,
       qty: draft.qty,
-      payload: JSON.stringify({ draft, markup }),
+      payload: JSON.stringify({ draft: nextDraft, markup }),
     };
     try {
       if (savedId) {
@@ -99,7 +144,7 @@ export default function Smeta({
       table{width:100%;border-collapse:collapse;margin-top:16px}td{padding:8px;border-bottom:1px solid #ddd}
       .total{font-size:18px;font-weight:bold;margin-top:16px}</style></head><body>
       <h1>Расчёт № ${esc(savedId ?? "MC-NEW")} — ${esc(draft.title)}</h1>
-      <p>${new Date().toLocaleDateString("ru-RU")} · ${draft.material?.name ?? ""} · толщина ${draft.thicknessMm} мм · ${draft.qty} шт.</p>
+      <p>${new Date().toLocaleDateString("ru-RU")} · ${esc((material ?? draft.material)?.name ?? "")} · толщина ${draft.thicknessMm} мм · ${draft.qty} шт.</p>
       <table>${rows}</table>
       <p class="total">Итого: ${fmt(result.total)} ₽</p></body></html>`;
     try {
@@ -123,12 +168,65 @@ export default function Smeta({
           <h2>{draft.title}</h2>
         </div>
         <p>
-          {draft.dxfName} · {draft.material?.name} · {draft.thicknessMm} мм · {draft.qty} шт.
-          {input.halfPerimMm > 0 && draft.operations.includes("bend")
-            ? ` · полупериметр ${draft.halfPerimMm ?? input.halfPerimMm} мм`
-            : ""}
+          {[
+            draft.dxfName,
+            (material ?? draft.material)?.name,
+            `${draft.thicknessMm} мм`,
+            `${draft.qty} шт.`,
+            input.halfPerimMm > 0 && showHalfPerim ? `полупериметр ${input.halfPerimMm} мм` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
       </div>
+
+      {(showHalfPerim || needMaterial) && (
+        <div className="component-board smeta-params">
+          <span className="board-label">ПАРАМЕТРЫ РАСЧЁТА</span>
+          <div className="params-grid">
+            {showHalfPerim && (
+              <div className="field-demo">
+                <label>Полупериметр детали</label>
+                <div className="text-field">
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="ширина + высота"
+                    value={halfPerim > 0 ? halfPerim : ""}
+                    onChange={(e) => setHalfPerim(Math.max(0, Number(e.target.value) || 0))}
+                  />
+                  <b>мм</b>
+                </div>
+                <small>
+                  Ширина + высота габарита детали — по полупериметру выбирается диапазон цены гибки.
+                  Для старых черновиков без DXF укажите значение вручную.
+                </small>
+              </div>
+            )}
+            {needMaterial && (
+              <div className="field-demo">
+                <label>Материал</label>
+                <div className="select-field">
+                  <select value={materialId} onChange={(e) => setMaterialId(e.target.value)}>
+                    {!material && <option value="">— выберите материал —</option>}
+                    {materialOptions.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                  <Icon name="chevron" size={16} />
+                </div>
+                <small>
+                  От материала зависят цены металла, врезки и сварки; для старых черновиков без
+                  материала выберите его из сохранённых настроек.
+                </small>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {errors.length > 0 && (
         <div className="component-board">
